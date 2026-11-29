@@ -42,9 +42,9 @@ MAIL_USERNAME = os.environ.get('MAIL_USERNAME', 'emmanuelbarbadillo05@gmail.com'
 MAIL_PASSWORD = os.environ.get('MAIL_PASSWORD', '').strip()
 
 def send_admin_email_async(subject, html_content):
-    """Nagpapadala ng email sa admin. Una nitong ginagamit ang HTTPS via Resend (Port 443)"""
+    """Nagpapadala ng email notification sa admin"""
     def _send():
-        # Paraan 1: RESEND HTTPS API (100% lusot sa Render Free Firewall)
+        # Paraan 1: RESEND HTTPS API
         if RESEND_API_KEY:
             try:
                 url = "https://api.resend.com/emails"
@@ -66,12 +66,12 @@ def send_admin_email_async(subject, html_content):
                     method='POST'
                 )
                 with urllib.request.urlopen(req, timeout=10) as resp:
-                    print(f"[EMAIL RESEND SUCCESS] Naipadala ang email kay {ADMIN_EMAIL} via HTTPS!")
+                    print(f"[EMAIL RESEND SUCCESS] Naipadala ang email kay {ADMIN_EMAIL}!")
                     return
             except Exception as e_resend:
                 print(f"[EMAIL RESEND ERROR]: {e_resend}")
 
-        # Paraan 2: Fallback SMTP (kung sakaling may sariling SMTP)
+        # Paraan 2: Fallback SMTP
         if MAIL_USERNAME and MAIL_PASSWORD:
             try:
                 msg = MIMEMultipart('alternative')
@@ -97,7 +97,7 @@ class User(db.Model):
     password = db.Column(db.String(255), nullable=False)
     role = db.Column(db.String(20), default='student')
     name = db.Column(db.String(120), nullable=True)
-    wallet_balance = db.Column(db.Float, default=500.0)
+    wallet_balance = db.Column(db.Float, default=0.0)  # Naka-0 na ang default
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 class MenuItem(db.Model):
@@ -108,7 +108,7 @@ class MenuItem(db.Model):
     price = db.Column(db.Float, nullable=False)
     description = db.Column(db.String(255))
     is_available = db.Column(db.Boolean, default=True)
-    image_url = db.Column(db.String(255))
+    image_url = db.Column(db.String(500))
 
 class Reservation(db.Model):
     __tablename__ = 'reservations'
@@ -154,60 +154,6 @@ def current_user():
 @app.context_processor
 def inject_user():
     return dict(current_user=current_user(), now=datetime.utcnow())
-
-# --- EMAIL DIAGNOSTIC TEST ROUTE ---
-@app.route('/test-email')
-def test_email():
-    resend_status = f"Naka-set ({RESEND_API_KEY[:6]}...)" if RESEND_API_KEY else "WALA PANG RESEND_API_KEY"
-
-    if not RESEND_API_KEY and not MAIL_PASSWORD:
-        return f"""
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 40px auto; padding: 20px; border: 2px solid red; border-radius: 8px;">
-            <h3 style="color: red;">KULANG ANG RESEND_API_KEY:</h3>
-            <p>1. Pumunta sa <a href="https://resend.com" target="_blank">resend.com</a> at kumuha ng libreng API Key (nagsisimula sa <code>re_...</code>).</p>
-            <p>2. Ilagay sa Render Environment bilang <code>RESEND_API_KEY</code>.</p>
-        </div>
-        """
-
-    # Subukan ang Resend HTTPS
-    if RESEND_API_KEY:
-        try:
-            url = "https://api.resend.com/emails"
-            headers = {
-                "Authorization": f"Bearer {RESEND_API_KEY}",
-                "Content-Type": "application/json",
-                "User-Agent": "CMDI-Canteen-System"
-            }
-            payload = {
-                "from": "CMDI Canteen <onboarding@resend.dev>",
-                "to": [ADMIN_EMAIL],
-                "subject": "[TEST] CMDI Canteen Email Notification Test",
-                "html": "<h3>Tagumpay ang Email Notification!</h3><p>Nakatanggap ka ng test email gamit ang Resend HTTPS Port 443. Lusot ito sa firewall ng Render!</p>"
-            }
-            req = urllib.request.Request(
-                url,
-                data=json.dumps(payload).encode('utf-8'),
-                headers=headers,
-                method='POST'
-            )
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                res_body = resp.read().decode('utf-8')
-                return f"""
-                <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 40px auto; padding: 20px; border: 2px solid green; border-radius: 8px; background-color: #f0fff4;">
-                    <h3 style="color: green;">🎉 SUCCESS! Naipadala ang Email!</h3>
-                    <p>Matagumpay na naipadala ang email kay <strong>{ADMIN_EMAIL}</strong> sa pamamagitan ng HTTPS!</p>
-                    <p>Pakitingnan ang iyong <strong>Inbox</strong> o <strong>Spam</strong> folder sa Gmail.</p>
-                </div>
-                """
-        except Exception as e:
-            return f"""
-            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 40px auto; padding: 20px; border: 2px solid red; border-radius: 8px;">
-                <h3 style="color: red;">ERROR SA RESEND:</h3>
-                <p>{e}</p>
-            </div>
-            """
-
-    return "<p>Pumunta sa resend.com para kumuha ng API Key.</p>"
 
 # --- ROUTES ---
 @app.route('/')
@@ -258,17 +204,18 @@ def register():
             flash("May gumagamit na ng username na ito. Pumili ng iba.", "warning")
             return redirect(url_for('register'))
             
+        # WALANG LIBRENG 100: Magsisimula sa 0.0 balance
         new_student = User(
             username=username,
             password=generate_password_hash(password),
             role='student',
             name=name or username,
-            wallet_balance=100.0
+            wallet_balance=0.0
         )
         db.session.add(new_student)
         db.session.commit()
         
-        flash("Matagumpay ang pag-rehistro! May libre kang ₱100 balance. Mag-sign in na.", "success")
+        flash("Matagumpay ang pag-rehistro! Maaari ka nang mag-sign in.", "success")
         return redirect(url_for('login'))
         
     try:
@@ -383,7 +330,6 @@ def checkout():
     db.session.commit()
     session.pop('cart', None)
 
-    # --- EMAIL NOTIFICATION SA ADMIN ---
     items_rows = "".join([
         f"<tr>"
         f"<td style='padding:10px;border-bottom:1px solid #eee;'>{item.name}</td>"
@@ -559,7 +505,8 @@ def admin_menu():
         category = request.form.get('category')
         price = float(request.form.get('price', 0))
         description = request.form.get('description', '')
-        item = MenuItem(name=name, category=category, price=price, description=description)
+        image_url = request.form.get('image_url', '')
+        item = MenuItem(name=name, category=category, price=price, description=description, image_url=image_url)
         db.session.add(item)
         db.session.commit()
         flash("Matagumpay na naidagdag ang bagong pagkain!", "success")
@@ -583,8 +530,22 @@ def admin_users():
     users = User.query.all()
     return render_template('admin_users.html', users=users)
 
+# Database Table Creation at Realistic Food Images Seeding
 with app.app_context():
     db.create_all()
+
+    # REALISTIC FOOD IMAGES MAPPING
+    realistic_food_images = {
+        "Chicken Adobo with Rice": "https://images.unsplash.com/photo-1598515214211-89d3c73ae83b?auto=format&fit=crop&w=600&q=80",
+        "Pork Sinigang with Rice": "https://images.unsplash.com/photo-1547928576-a4a33237cbc3?auto=format&fit=crop&w=600&q=80",
+        "Beef Caldereta with Rice": "https://images.unsplash.com/photo-1534939561126-855b8675edd7?auto=format&fit=crop&w=600&q=80",
+        "Crispy Lumpiang Shanghai (4pcs)": "https://images.unsplash.com/photo-1541592106381-b31e9677c0e5?auto=format&fit=crop&w=600&q=80",
+        "Pancit Canton Guisado": "https://images.unsplash.com/photo-1612927601601-6638404737ce?auto=format&fit=crop&w=600&q=80",
+        "Iced Calamansi Juice": "https://images.unsplash.com/photo-1513558161293-cdaf765ed2fd?auto=format&fit=crop&w=600&q=80",
+        "Bottled Mineral Water (500ml)": "https://images.unsplash.com/photo-1548839140-29a749e1bc4e?auto=format&fit=crop&w=600&q=80",
+        "Special Halo-Halo": "https://images.unsplash.com/photo-1563805042-7684c019e1cb?auto=format&fit=crop&w=600&q=80"
+    }
+
     if not User.query.filter_by(username='admin').first():
         admin = User(
             username='admin',
@@ -600,22 +561,28 @@ with app.app_context():
             password=generate_password_hash('student123'),
             role='student',
             name='CMDI Student',
-            wallet_balance=750.0
+            wallet_balance=0.0
         )
         db.session.add(student)
 
+    # Initial Menu Items
     if MenuItem.query.count() == 0:
         sample_menu = [
-            MenuItem(name="Chicken Adobo with Rice", category="Meals", price=65.0, description="Classic Pinoy adobo with steaming hot rice"),
-            MenuItem(name="Pork Sinigang with Rice", category="Meals", price=75.0, description="Sour and savory soup with fresh vegetables"),
-            MenuItem(name="Beef Caldereta with Rice", category="Meals", price=85.0, description="Rich tomato stew with tender beef chunks"),
-            MenuItem(name="Crispy Lumpiang Shanghai (4pcs)", category="Snacks", price=35.0, description="Crunchy spring rolls with sweet chili sauce"),
-            MenuItem(name="Pancit Canton Guisado", category="Snacks", price=40.0, description="Stir-fried noodles loaded with veggies and meat"),
-            MenuItem(name="Iced Calamansi Juice", category="Drinks", price=20.0, description="Refreshing local citrus drink"),
-            MenuItem(name="Bottled Mineral Water (500ml)", category="Drinks", price=15.0, description="Purified drinking water"),
-            MenuItem(name="Special Halo-Halo", category="Desserts", price=50.0, description="Shaved ice dessert with sweet beans, jelly, and ube")
+            MenuItem(name="Chicken Adobo with Rice", category="Meals", price=65.0, description="Classic Pinoy adobo with steaming hot rice", image_url=realistic_food_images["Chicken Adobo with Rice"]),
+            MenuItem(name="Pork Sinigang with Rice", category="Meals", price=75.0, description="Sour and savory soup with fresh vegetables", image_url=realistic_food_images["Pork Sinigang with Rice"]),
+            MenuItem(name="Beef Caldereta with Rice", category="Meals", price=85.0, description="Rich tomato stew with tender beef chunks", image_url=realistic_food_images["Beef Caldereta with Rice"]),
+            MenuItem(name="Crispy Lumpiang Shanghai (4pcs)", category="Snacks", price=35.0, description="Crunchy spring rolls with sweet chili sauce", image_url=realistic_food_images["Crispy Lumpiang Shanghai (4pcs)"]),
+            MenuItem(name="Pancit Canton Guisado", category="Snacks", price=40.0, description="Stir-fried noodles loaded with veggies and meat", image_url=realistic_food_images["Pancit Canton Guisado"]),
+            MenuItem(name="Iced Calamansi Juice", category="Drinks", price=20.0, description="Refreshing local citrus drink", image_url=realistic_food_images["Iced Calamansi Juice"]),
+            MenuItem(name="Bottled Mineral Water (500ml)", category="Drinks", price=15.0, description="Purified drinking water", image_url=realistic_food_images["Bottled Mineral Water (500ml)"]),
+            MenuItem(name="Special Halo-Halo", category="Desserts", price=50.0, description="Shaved ice dessert with sweet beans, jelly, and ube", image_url=realistic_food_images["Special Halo-Halo"])
         ]
         db.session.bulk_save_objects(sample_menu)
+
+    # Auto-update existing items in database if they don't have realistic images yet
+    for item in MenuItem.query.all():
+        if not item.image_url and item.name in realistic_food_images:
+            item.image_url = realistic_food_images[item.name]
 
     db.session.commit()
 
