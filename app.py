@@ -16,7 +16,6 @@ from werkzeug.security import generate_password_hash, check_password_hash
 app = Flask(__name__, template_folder='.')
 app.secret_key = os.environ.get('SECRET_KEY', 'cmdi_canteen_super_secret_key_2026')
 
-# Supports templates in root folder or templates/ subfolder
 app.jinja_loader = ChoiceLoader([
     FileSystemLoader('.'),
     FileSystemLoader('templates')
@@ -47,7 +46,7 @@ MAIL_PASSWORD = os.environ.get('MAIL_PASSWORD', '').strip()
 def send_admin_email_async(subject, html_content):
     """Sends asynchronous order notification email to the admin"""
     def _send():
-        # Method 1: Resend HTTPS REST API (Bypasses Render firewall on port 443)
+        # Method 1: Resend HTTPS REST API (Port 443)
         if RESEND_API_KEY:
             try:
                 url = "https://api.resend.com/emails"
@@ -100,7 +99,7 @@ class User(db.Model):
     password = db.Column(db.String(255), nullable=False)
     role = db.Column(db.String(20), default='student')
     name = db.Column(db.String(120), nullable=True)
-    wallet_balance = db.Column(db.Float, default=0.0)  # Starts at 0.00
+    wallet_balance = db.Column(db.Float, default=0.0)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 class MenuItem(db.Model):
@@ -117,11 +116,17 @@ class Order(db.Model):
     __tablename__ = 'orders'
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
-    order_type = db.Column(db.String(20), nullable=False, default='takeout')  # takeout or dine-in
+    order_type = db.Column(db.String(20), nullable=False, default='takeout')  # takeout, dine-in, delivery
     total_amount = db.Column(db.Float, nullable=False)
     payment_method = db.Column(db.String(20), default='wallet')
     payment_status = db.Column(db.String(20), default='paid')
-    status = db.Column(db.String(20), default='pending')
+    status = db.Column(db.String(20), default='pending')  # pending, preparing, out_for_delivery, completed, cancelled
+    
+    # Campus Delivery Fields
+    delivery_address = db.Column(db.String(255), nullable=True)  # Building / Room / Office
+    contact_number = db.Column(db.String(50), nullable=True)    # Phone for delivery contact
+    delivery_notes = db.Column(db.String(255), nullable=True)    # Special instructions
+    
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     user = db.relationship('User', backref=db.backref('orders', lazy=True))
     items = db.relationship('OrderItem', backref='order', cascade="all, delete-orphan", lazy=True)
@@ -194,7 +199,6 @@ def register():
             flash("Username already taken. Please choose another one.", "warning")
             return redirect(url_for('register'))
             
-        # Starts with 0.00 balance
         new_student = User(
             username=username,
             password=generate_password_hash(password),
@@ -247,7 +251,6 @@ def cart():
 
 @app.route('/cart/add/<int:item_id>', methods=['POST'])
 def add_to_cart(item_id):
-    """Allows adding specified quantity from menu"""
     cart_data = session.get('cart', {})
     str_id = str(item_id)
     try:
@@ -265,7 +268,6 @@ def add_to_cart(item_id):
 
 @app.route('/cart/update/<int:item_id>/<string:action>', methods=['POST'])
 def update_cart_quantity(item_id, action):
-    """Allows increasing or decreasing quantity directly in cart"""
     cart_data = session.get('cart', {})
     str_id = str(item_id)
     if str_id in cart_data:
@@ -302,6 +304,15 @@ def checkout():
 
     order_type = request.form.get('order_type', 'takeout')
     payment_method = request.form.get('payment_method', 'wallet')
+    
+    # Campus Delivery Fields
+    delivery_address = request.form.get('delivery_address', '').strip()
+    contact_number = request.form.get('contact_number', '').strip()
+    delivery_notes = request.form.get('delivery_notes', '').strip()
+
+    if order_type == 'delivery' and not delivery_address:
+        flash("Please provide your delivery location (Building / Room / Department).", "danger")
+        return redirect(url_for('cart'))
 
     total_amount = 0.0
     order_items_to_create = []
@@ -314,7 +325,7 @@ def checkout():
 
     if payment_method == 'wallet':
         if user.wallet_balance < total_amount:
-            flash(f"Insufficient wallet balance (₱{user.wallet_balance:.2f}). Please top up first or choose Cash on Pickup.", "danger")
+            flash(f"Insufficient wallet balance (₱{user.wallet_balance:.2f}). Please top up first or choose Cash on Delivery/Pickup.", "danger")
             return redirect(url_for('cart'))
         user.wallet_balance -= total_amount
         pay_status = 'paid'
@@ -327,7 +338,10 @@ def checkout():
         total_amount=total_amount,
         payment_method=payment_method,
         payment_status=pay_status,
-        status='pending'
+        status='pending',
+        delivery_address=delivery_address if order_type == 'delivery' else None,
+        contact_number=contact_number if order_type == 'delivery' else None,
+        delivery_notes=delivery_notes if order_type == 'delivery' else None
     )
     db.session.add(new_order)
     db.session.flush()
@@ -339,7 +353,7 @@ def checkout():
     db.session.commit()
     session.pop('cart', None)
 
-    # Send Notification Email in English
+    # Email notification with Delivery Info
     items_rows = "".join([
         f"<tr>"
         f"<td style='padding:10px;border-bottom:1px solid #eee;'>{item.name}</td>"
@@ -349,6 +363,17 @@ def checkout():
         for item, qty, price in order_items_to_create
     ])
 
+    delivery_box = ""
+    if order_type == 'delivery':
+        delivery_box = f"""
+        <div style="background-color: #fff3cd; border-left: 4px solid #ff7200; padding: 12px 16px; margin: 15px 0;">
+            <p style="margin: 3px 0; color: #856404; font-weight: bold;">🛵 CAMPUS DELIVERY DETAILS:</p>
+            <p style="margin: 3px 0;"><strong>Drop-off Location:</strong> {delivery_address}</p>
+            <p style="margin: 3px 0;"><strong>Contact Phone:</strong> {contact_number or 'Not provided'}</p>
+            <p style="margin: 3px 0;"><strong>Special Notes:</strong> {delivery_notes or 'None'}</p>
+        </div>
+        """
+
     email_html = f"""
     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 8px; overflow: hidden;">
         <div style="background-color: #0d3b66; color: white; padding: 20px; text-align: center;">
@@ -357,15 +382,17 @@ def checkout():
         </div>
         <div style="padding: 24px; background-color: #ffffff;">
             <p style="font-size: 15px; color: #333;">Hello Admin,</p>
-            <p style="font-size: 14px; color: #555;">A new online canteen order has been placed with the following details:</p>
+            <p style="font-size: 14px; color: #555;">A new online canteen order has been placed:</p>
             
-            <div style="background-color: #f8f9fa; border-left: 4px solid #ff7200; padding: 12px 16px; margin: 15px 0;">
+            <div style="background-color: #f8f9fa; border-left: 4px solid #0d3b66; padding: 12px 16px; margin: 15px 0;">
                 <p style="margin: 4px 0;"><strong>Order ID:</strong> #{new_order.id}</p>
                 <p style="margin: 4px 0;"><strong>Customer:</strong> {user.name or user.username} ({user.role.capitalize()})</p>
-                <p style="margin: 4px 0;"><strong>Dining Type:</strong> <span style="color:#ff7200;font-weight:bold;">{order_type.upper()}</span></p>
+                <p style="margin: 4px 0;"><strong>Service Type:</strong> <span style="color:#ff7200;font-weight:bold;">{order_type.upper()}</span></p>
                 <p style="margin: 4px 0;"><strong>Payment:</strong> {payment_method.replace('_', ' ').title()} ({pay_status.upper()})</p>
                 <p style="margin: 4px 0;"><strong>Time:</strong> {new_order.created_at.strftime('%b %d, %Y - %I:%M %p')}</p>
             </div>
+
+            {delivery_box}
 
             <h4 style="color: #0d3b66; margin-top: 20px; border-bottom: 2px solid #0d3b66; padding-bottom: 6px;">Ordered Items:</h4>
             <table style="width: 100%; border-collapse: collapse;">
@@ -388,13 +415,13 @@ def checkout():
             </table>
         </div>
         <div style="background-color: #0d3b66; color: #ffffff; padding: 12px; text-align: center; font-size: 12px;">
-            CMDI Online Canteen Ordering System
+            CMDI Online Canteen Hub
         </div>
     </div>
     """
 
     send_admin_email_async(
-        f"[CMDI Canteen] New Order #{new_order.id} (₱{total_amount:.2f})",
+        f"[CMDI Canteen] New {'DELIVERY' if order_type == 'delivery' else 'Order'} #{new_order.id} (₱{total_amount:.2f})",
         email_html
     )
 
@@ -466,10 +493,10 @@ def update_order_status(order_id):
     if order:
         new_status = request.form.get('status')
         order.status = new_status
-        if new_status == 'completed' and order.payment_method == 'cash_on_pickup':
+        if new_status == 'completed' and order.payment_method in ['cash_on_pickup', 'cash_on_delivery']:
             order.payment_status = 'paid'
         db.session.commit()
-        flash(f"Order #{order.id} status updated to '{new_status.title()}'.", "success")
+        flash(f"Order #{order.id} status updated to '{new_status.replace('_', ' ').title()}'.", "success")
     return redirect(url_for('admin_orders'))
 
 @app.route('/admin/menu', methods=['GET', 'POST'])
@@ -513,7 +540,6 @@ def admin_users():
 
 @app.route('/admin/user/<int:user_id>/balance', methods=['POST'])
 def admin_update_balance(user_id):
-    """Allows manual editing of student wallet balance from Admin"""
     user = current_user()
     if not user or user.role != 'admin':
         return redirect(url_for('login'))
@@ -525,9 +551,27 @@ def admin_update_balance(user_id):
         flash(f"Wallet balance of {target_user.name or target_user.username} updated to ₱{new_balance:.2f}!", "success")
     return redirect(url_for('admin_users'))
 
-# --- SEEDING & REALISTIC FOOD IMAGES ---
+# --- SEEDING & AUTOMATIC SAFE MIGRATIONS ---
 with app.app_context():
     db.create_all()
+
+    # Safe Auto-Migration for Campus Delivery Columns in Neon & SQLite
+    try:
+        with db.engine.connect() as conn:
+            if 'postgresql' in str(db.engine.url):
+                conn.execute(db.text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_address VARCHAR(255);"))
+                conn.execute(db.text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS contact_number VARCHAR(50);"))
+                conn.execute(db.text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivery_notes VARCHAR(255);"))
+                conn.commit()
+            else:
+                for col in [("delivery_address", "TEXT"), ("contact_number", "TEXT"), ("delivery_notes", "TEXT")]:
+                    try:
+                        conn.execute(db.text(f"ALTER TABLE orders ADD COLUMN {col[0]} {col[1]};"))
+                        conn.commit()
+                    except Exception:
+                        pass
+    except Exception as e:
+        print(f"[DB MIGRATION NOTE]: {e}")
 
     realistic_food_images = {
         "Chicken Adobo with Rice": "https://images.unsplash.com/photo-1598515214211-89d3c73ae83b?auto=format&fit=crop&w=600&q=80",
