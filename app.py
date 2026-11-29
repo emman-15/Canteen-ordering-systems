@@ -16,11 +16,13 @@ from werkzeug.security import generate_password_hash, check_password_hash
 app = Flask(__name__, template_folder='.')
 app.secret_key = os.environ.get('SECRET_KEY', 'cmdi_canteen_super_secret_key_2026')
 
+# Supports templates in root folder or templates/ subfolder
 app.jinja_loader = ChoiceLoader([
     FileSystemLoader('.'),
     FileSystemLoader('templates')
 ])
 
+# Database Connection (Neon PostgreSQL with SQLite Fallback)
 db_url = os.environ.get('DATABASE_URL', 'sqlite:///canteen.db')
 if db_url.startswith("postgres://"):
     db_url = db_url.replace("postgres://", "postgresql+psycopg://", 1)
@@ -36,15 +38,16 @@ app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
 
 db = SQLAlchemy(app)
 
+# Email Notifications Configuration
 ADMIN_EMAIL = os.environ.get('ADMIN_EMAIL', 'emmanuelbarbadillo05@gmail.com')
 RESEND_API_KEY = os.environ.get('RESEND_API_KEY', '').strip()
 MAIL_USERNAME = os.environ.get('MAIL_USERNAME', 'emmanuelbarbadillo05@gmail.com')
 MAIL_PASSWORD = os.environ.get('MAIL_PASSWORD', '').strip()
 
 def send_admin_email_async(subject, html_content):
-    """Nagpapadala ng email notification sa admin"""
+    """Sends asynchronous order notification email to the admin"""
     def _send():
-        # Paraan 1: RESEND HTTPS API
+        # Method 1: Resend HTTPS REST API (Bypasses Render firewall on port 443)
         if RESEND_API_KEY:
             try:
                 url = "https://api.resend.com/emails"
@@ -66,12 +69,12 @@ def send_admin_email_async(subject, html_content):
                     method='POST'
                 )
                 with urllib.request.urlopen(req, timeout=10) as resp:
-                    print(f"[EMAIL RESEND SUCCESS] Naipadala ang email kay {ADMIN_EMAIL}!")
+                    print(f"[EMAIL SUCCESS] Notification sent to {ADMIN_EMAIL} via Resend!")
                     return
             except Exception as e_resend:
                 print(f"[EMAIL RESEND ERROR]: {e_resend}")
 
-        # Paraan 2: Fallback SMTP
+        # Method 2: Standard SMTP Fallback
         if MAIL_USERNAME and MAIL_PASSWORD:
             try:
                 msg = MIMEMultipart('alternative')
@@ -83,7 +86,7 @@ def send_admin_email_async(subject, html_content):
                     server.starttls()
                     server.login(MAIL_USERNAME, MAIL_PASSWORD.replace(' ', ''))
                     server.send_message(msg)
-                print(f"[EMAIL SMTP SUCCESS] Naipadala via SMTP!")
+                print(f"[EMAIL SUCCESS] Notification sent via SMTP!")
             except Exception as e_smtp:
                 print(f"[EMAIL SMTP ERROR]: {e_smtp}")
 
@@ -97,7 +100,7 @@ class User(db.Model):
     password = db.Column(db.String(255), nullable=False)
     role = db.Column(db.String(20), default='student')
     name = db.Column(db.String(120), nullable=True)
-    wallet_balance = db.Column(db.Float, default=0.0)  # Naka-0 na ang default
+    wallet_balance = db.Column(db.Float, default=0.0)  # Starts at 0.00
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 class MenuItem(db.Model):
@@ -110,31 +113,17 @@ class MenuItem(db.Model):
     is_available = db.Column(db.Boolean, default=True)
     image_url = db.Column(db.String(500))
 
-class Reservation(db.Model):
-    __tablename__ = 'reservations'
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
-    table_number = db.Column(db.Integer, nullable=False)
-    reservation_date = db.Column(db.Date, nullable=False)
-    reservation_time = db.Column(db.Time, nullable=False)
-    guests = db.Column(db.Integer, default=1)
-    status = db.Column(db.String(20), default='confirmed')
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    user = db.relationship('User', backref=db.backref('reservations', lazy=True))
-
 class Order(db.Model):
     __tablename__ = 'orders'
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
-    order_type = db.Column(db.String(20), nullable=False)
-    reservation_id = db.Column(db.Integer, db.ForeignKey('reservations.id'), nullable=True)
+    order_type = db.Column(db.String(20), nullable=False, default='takeout')  # takeout or dine-in
     total_amount = db.Column(db.Float, nullable=False)
     payment_method = db.Column(db.String(20), default='wallet')
     payment_status = db.Column(db.String(20), default='paid')
     status = db.Column(db.String(20), default='pending')
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     user = db.relationship('User', backref=db.backref('orders', lazy=True))
-    reservation = db.relationship('Reservation', backref=db.backref('linked_orders', lazy=True))
     items = db.relationship('OrderItem', backref='order', cascade="all, delete-orphan", lazy=True)
 
 class OrderItem(db.Model):
@@ -152,8 +141,9 @@ def current_user():
     return None
 
 @app.context_processor
-def inject_user():
-    return dict(current_user=current_user(), now=datetime.utcnow())
+def inject_global_vars():
+    cart_count = sum(session.get('cart', {}).values())
+    return dict(current_user=current_user(), cart_count=cart_count, now=datetime.utcnow())
 
 # --- ROUTES ---
 @app.route('/')
@@ -180,12 +170,12 @@ def login():
         if user and check_password_hash(user.password, password):
             session['user_id'] = user.id
             session['role'] = user.role
-            flash(f"Maligayang pagbabalik, {user.name or user.username}!", "success")
+            flash(f"Welcome back, {user.name or user.username}!", "success")
             if user.role == 'admin':
                 return redirect(url_for('admin_dashboard'))
             return redirect(url_for('menu'))
         else:
-            flash("Maling username o password. Pakisubukan muli.", "danger")
+            flash("Invalid username or password. Please try again.", "danger")
 
     return render_template('login.html')
 
@@ -197,14 +187,14 @@ def register():
         name = request.form.get('name', '').strip()
         
         if not username or not password:
-            flash("Pakilagay ang username at password.", "danger")
+            flash("Please enter both username and password.", "danger")
             return redirect(url_for('register'))
             
         if User.query.filter_by(username=username).first():
-            flash("May gumagamit na ng username na ito. Pumili ng iba.", "warning")
+            flash("Username already taken. Please choose another one.", "warning")
             return redirect(url_for('register'))
             
-        # WALANG LIBRENG 100: Magsisimula sa 0.0 balance
+        # Starts with 0.00 balance
         new_student = User(
             username=username,
             password=generate_password_hash(password),
@@ -215,18 +205,15 @@ def register():
         db.session.add(new_student)
         db.session.commit()
         
-        flash("Matagumpay ang pag-rehistro! Maaari ka nang mag-sign in.", "success")
+        flash("Registration successful! You may now sign in.", "success")
         return redirect(url_for('login'))
         
-    try:
-        return render_template('register.html')
-    except Exception:
-        return render_template('login.html')
+    return render_template('register.html')
 
 @app.route('/logout')
 def logout():
     session.clear()
-    flash("Matagumpay kang naka-logout.", "info")
+    flash("You have been signed out successfully.", "info")
     return redirect(url_for('login'))
 
 @app.route('/menu')
@@ -260,12 +247,36 @@ def cart():
 
 @app.route('/cart/add/<int:item_id>', methods=['POST'])
 def add_to_cart(item_id):
+    """Allows adding specified quantity from menu"""
     cart_data = session.get('cart', {})
     str_id = str(item_id)
-    cart_data[str_id] = cart_data.get(str_id, 0) + 1
+    try:
+        qty = int(request.form.get('quantity', 1))
+        if qty < 1:
+            qty = 1
+    except ValueError:
+        qty = 1
+
+    cart_data[str_id] = cart_data.get(str_id, 0) + qty
     session['cart'] = cart_data
     session.modified = True
-    flash("Naidagdag ang pagkain sa iyong cart!", "success")
+    flash(f"Added {qty} item(s) to your cart!", "success")
+    return redirect(request.referrer or url_for('menu'))
+
+@app.route('/cart/update/<int:item_id>/<string:action>', methods=['POST'])
+def update_cart_quantity(item_id, action):
+    """Allows increasing or decreasing quantity directly in cart"""
+    cart_data = session.get('cart', {})
+    str_id = str(item_id)
+    if str_id in cart_data:
+        if action == 'increase':
+            cart_data[str_id] += 1
+        elif action == 'decrease':
+            cart_data[str_id] -= 1
+            if cart_data[str_id] <= 0:
+                del cart_data[str_id]
+        session['cart'] = cart_data
+        session.modified = True
     return redirect(url_for('cart'))
 
 @app.route('/cart/remove/<int:item_id>', methods=['POST'])
@@ -276,7 +287,7 @@ def remove_from_cart(item_id):
         del cart_data[str_id]
         session['cart'] = cart_data
         session.modified = True
-        flash("Naalis ang pagkain sa iyong cart.", "info")
+        flash("Item removed from your cart.", "info")
     return redirect(url_for('cart'))
 
 @app.route('/checkout', methods=['POST'])
@@ -286,12 +297,11 @@ def checkout():
         return redirect(url_for('login'))
     cart_data = session.get('cart', {})
     if not cart_data:
-        flash("Walang laman ang iyong cart.", "warning")
+        flash("Your cart is empty.", "warning")
         return redirect(url_for('menu'))
 
     order_type = request.form.get('order_type', 'takeout')
     payment_method = request.form.get('payment_method', 'wallet')
-    reservation_id = request.form.get('reservation_id')
 
     total_amount = 0.0
     order_items_to_create = []
@@ -304,7 +314,7 @@ def checkout():
 
     if payment_method == 'wallet':
         if user.wallet_balance < total_amount:
-            flash(f"Kulang ang iyong wallet balance (₱{user.wallet_balance:.2f}). Mag-top up muna o pumili ng Cash on Pickup.", "danger")
+            flash(f"Insufficient wallet balance (₱{user.wallet_balance:.2f}). Please top up first or choose Cash on Pickup.", "danger")
             return redirect(url_for('cart'))
         user.wallet_balance -= total_amount
         pay_status = 'paid'
@@ -314,7 +324,6 @@ def checkout():
     new_order = Order(
         user_id=user.id,
         order_type=order_type,
-        reservation_id=int(reservation_id) if reservation_id and reservation_id.isdigit() else None,
         total_amount=total_amount,
         payment_method=payment_method,
         payment_status=pay_status,
@@ -330,6 +339,7 @@ def checkout():
     db.session.commit()
     session.pop('cart', None)
 
+    # Send Notification Email in English
     items_rows = "".join([
         f"<tr>"
         f"<td style='padding:10px;border-bottom:1px solid #eee;'>{item.name}</td>"
@@ -343,27 +353,27 @@ def checkout():
     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 8px; overflow: hidden;">
         <div style="background-color: #0d3b66; color: white; padding: 20px; text-align: center;">
             <h2 style="margin: 0; color: #ff7200;">CARD-MRI Development Institute, Inc.</h2>
-            <h3 style="margin: 6px 0 0 0; font-weight: normal; font-size: 16px;">May Bagong Order sa Canteen!</h3>
+            <h3 style="margin: 6px 0 0 0; font-weight: normal; font-size: 16px;">New Canteen Order Received!</h3>
         </div>
         <div style="padding: 24px; background-color: #ffffff;">
-            <p style="font-size: 15px; color: #333;">Magandang araw Admin,</p>
-            <p style="font-size: 14px; color: #555;">May bagong natanggap na order mula sa online canteen system:</p>
+            <p style="font-size: 15px; color: #333;">Hello Admin,</p>
+            <p style="font-size: 14px; color: #555;">A new online canteen order has been placed with the following details:</p>
             
             <div style="background-color: #f8f9fa; border-left: 4px solid #ff7200; padding: 12px 16px; margin: 15px 0;">
                 <p style="margin: 4px 0;"><strong>Order ID:</strong> #{new_order.id}</p>
                 <p style="margin: 4px 0;"><strong>Customer:</strong> {user.name or user.username} ({user.role.capitalize()})</p>
-                <p style="margin: 4px 0;"><strong>Type:</strong> <span style="color:#ff7200;font-weight:bold;">{order_type.upper()}</span></p>
-                <p style="margin: 4px 0;"><strong>Bayad:</strong> {payment_method.replace('_', ' ').capitalize()} ({pay_status})</p>
-                <p style="margin: 4px 0;"><strong>Oras:</strong> {new_order.created_at.strftime('%b %d, %Y - %I:%M %p')}</p>
+                <p style="margin: 4px 0;"><strong>Dining Type:</strong> <span style="color:#ff7200;font-weight:bold;">{order_type.upper()}</span></p>
+                <p style="margin: 4px 0;"><strong>Payment:</strong> {payment_method.replace('_', ' ').title()} ({pay_status.upper()})</p>
+                <p style="margin: 4px 0;"><strong>Time:</strong> {new_order.created_at.strftime('%b %d, %Y - %I:%M %p')}</p>
             </div>
 
-            <h4 style="color: #0d3b66; margin-top: 20px; border-bottom: 2px solid #0d3b66; padding-bottom: 6px;">Mga Pagkaing In-order:</h4>
+            <h4 style="color: #0d3b66; margin-top: 20px; border-bottom: 2px solid #0d3b66; padding-bottom: 6px;">Ordered Items:</h4>
             <table style="width: 100%; border-collapse: collapse;">
                 <thead>
                     <tr style="background-color: #f1f5f9; color: #0d3b66; font-size: 13px;">
                         <th style="padding: 8px 10px; text-align: left;">Item</th>
                         <th style="padding: 8px 10px; text-align: center;">Qty</th>
-                        <th style="padding: 8px 10px; text-align: right;">Presyo</th>
+                        <th style="padding: 8px 10px; text-align: right;">Price</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -371,24 +381,24 @@ def checkout():
                 </tbody>
                 <tfoot>
                     <tr style="background-color: #fff8f0;">
-                        <td colspan="2" style="padding: 12px 10px; text-align: right; font-weight: bold; font-size: 15px;">Kabuuang Halaga:</td>
+                        <td colspan="2" style="padding: 12px 10px; text-align: right; font-weight: bold; font-size: 15px;">Total Amount:</td>
                         <td style="padding: 12px 10px; text-align: right; font-weight: bold; font-size: 17px; color: #ff7200;">₱{total_amount:.2f}</td>
                     </tr>
                 </tfoot>
             </table>
         </div>
         <div style="background-color: #0d3b66; color: #ffffff; padding: 12px; text-align: center; font-size: 12px;">
-            CMDI Online Canteen Ordering & Reservation System
+            CMDI Online Canteen Ordering System
         </div>
     </div>
     """
 
     send_admin_email_async(
-        f"[CMDI Canteen] Bagong Order #{new_order.id} (₱{total_amount:.2f})",
+        f"[CMDI Canteen] New Order #{new_order.id} (₱{total_amount:.2f})",
         email_html
     )
 
-    flash(f"Salamat! Matagumpay ang iyong order (#{new_order.id}).", "success")
+    flash(f"Order #{new_order.id} placed successfully!", "success")
     return redirect(url_for('orders'))
 
 @app.route('/orders')
@@ -403,39 +413,6 @@ def orders():
 def my_orders():
     return orders()
 
-@app.route('/reservations', methods=['GET', 'POST'])
-def reservations():
-    user = current_user()
-    if not user:
-        return redirect(url_for('login'))
-
-    if request.method == 'POST':
-        table_num = request.form.get('table_number')
-        res_date_str = request.form.get('reservation_date')
-        res_time_str = request.form.get('reservation_time')
-        guests = request.form.get('guests', 1)
-
-        try:
-            r_date = datetime.strptime(res_date_str, '%Y-%m-%d').date()
-            r_time = datetime.strptime(res_time_str, '%H:%M').time()
-            new_res = Reservation(
-                user_id=user.id,
-                table_number=int(table_num),
-                reservation_date=r_date,
-                reservation_time=r_time,
-                guests=int(guests),
-                status='confirmed'
-            )
-            db.session.add(new_res)
-            db.session.commit()
-            flash("Matagumpay ang iyong table reservation!", "success")
-            return redirect(url_for('reservations'))
-        except Exception as e:
-            flash(f"Nagkaroon ng problema sa pag-reserve: {e}", "danger")
-
-    my_res = Reservation.query.filter_by(user_id=user.id).order_by(Reservation.reservation_date.desc()).all()
-    return render_template('reservations.html', reservations=my_res)
-
 @app.route('/wallet', methods=['GET', 'POST'])
 def wallet():
     user = current_user()
@@ -446,9 +423,9 @@ def wallet():
         if amount > 0:
             user.wallet_balance += amount
             db.session.commit()
-            flash(f"Matagumpay na nakapag-top up ng ₱{amount:.2f}!", "success")
+            flash(f"Successfully reloaded ₱{amount:.2f} to your wallet!", "success")
         else:
-            flash("Maglagay ng tamang halaga para sa top up.", "warning")
+            flash("Please enter a valid top-up amount.", "warning")
         return redirect(url_for('wallet'))
     return render_template('wallet.html', user=user)
 
@@ -458,13 +435,13 @@ def wallet():
 def admin_dashboard():
     user = current_user()
     if not user or user.role != 'admin':
-        flash("Para lamang sa Admin ang pahinang ito.", "danger")
+        flash("Admin credentials required to view this page.", "danger")
         return redirect(url_for('login'))
     total_orders = Order.query.count()
     pending_orders = Order.query.filter_by(status='pending').count()
     total_sales = db.session.query(db.func.sum(Order.total_amount)).filter_by(payment_status='paid').scalar() or 0.0
     total_users = User.query.count()
-    recent_orders = Order.query.order_by(Order.created_at.desc()).limit(5).all()
+    recent_orders = Order.query.order_by(Order.created_at.desc()).limit(8).all()
     return render_template('admin_dashboard.html',
                            total_orders=total_orders,
                            pending_orders=pending_orders,
@@ -492,7 +469,7 @@ def update_order_status(order_id):
         if new_status == 'completed' and order.payment_method == 'cash_on_pickup':
             order.payment_status = 'paid'
         db.session.commit()
-        flash(f"Na-update ang status ng Order #{order.id} sa {new_status}.", "success")
+        flash(f"Order #{order.id} status updated to '{new_status.title()}'.", "success")
     return redirect(url_for('admin_orders'))
 
 @app.route('/admin/menu', methods=['GET', 'POST'])
@@ -509,18 +486,22 @@ def admin_menu():
         item = MenuItem(name=name, category=category, price=price, description=description, image_url=image_url)
         db.session.add(item)
         db.session.commit()
-        flash("Matagumpay na naidagdag ang bagong pagkain!", "success")
+        flash("New menu item created successfully!", "success")
         return redirect(url_for('admin_menu'))
     items = MenuItem.query.all()
     return render_template('admin_menu.html', items=items)
 
-@app.route('/admin/reservations')
-def admin_reservations():
+@app.route('/admin/menu/delete/<int:item_id>', methods=['POST'])
+def admin_delete_menu(item_id):
     user = current_user()
     if not user or user.role != 'admin':
         return redirect(url_for('login'))
-    reservations = Reservation.query.order_by(Reservation.reservation_date.desc()).all()
-    return render_template('admin_reservations.html', reservations=reservations)
+    item = db.session.get(MenuItem, item_id)
+    if item:
+        db.session.delete(item)
+        db.session.commit()
+        flash("Menu item removed.", "info")
+    return redirect(url_for('admin_menu'))
 
 @app.route('/admin/users')
 def admin_users():
@@ -530,11 +511,24 @@ def admin_users():
     users = User.query.all()
     return render_template('admin_users.html', users=users)
 
-# Database Table Creation at Realistic Food Images Seeding
+@app.route('/admin/user/<int:user_id>/balance', methods=['POST'])
+def admin_update_balance(user_id):
+    """Allows manual editing of student wallet balance from Admin"""
+    user = current_user()
+    if not user or user.role != 'admin':
+        return redirect(url_for('login'))
+    target_user = db.session.get(User, user_id)
+    if target_user:
+        new_balance = float(request.form.get('balance', target_user.wallet_balance))
+        target_user.wallet_balance = new_balance
+        db.session.commit()
+        flash(f"Wallet balance of {target_user.name or target_user.username} updated to ₱{new_balance:.2f}!", "success")
+    return redirect(url_for('admin_users'))
+
+# --- SEEDING & REALISTIC FOOD IMAGES ---
 with app.app_context():
     db.create_all()
 
-    # REALISTIC FOOD IMAGES MAPPING
     realistic_food_images = {
         "Chicken Adobo with Rice": "https://images.unsplash.com/photo-1598515214211-89d3c73ae83b?auto=format&fit=crop&w=600&q=80",
         "Pork Sinigang with Rice": "https://images.unsplash.com/photo-1547928576-a4a33237cbc3?auto=format&fit=crop&w=600&q=80",
@@ -565,21 +559,19 @@ with app.app_context():
         )
         db.session.add(student)
 
-    # Initial Menu Items
     if MenuItem.query.count() == 0:
         sample_menu = [
-            MenuItem(name="Chicken Adobo with Rice", category="Meals", price=65.0, description="Classic Pinoy adobo with steaming hot rice", image_url=realistic_food_images["Chicken Adobo with Rice"]),
-            MenuItem(name="Pork Sinigang with Rice", category="Meals", price=75.0, description="Sour and savory soup with fresh vegetables", image_url=realistic_food_images["Pork Sinigang with Rice"]),
-            MenuItem(name="Beef Caldereta with Rice", category="Meals", price=85.0, description="Rich tomato stew with tender beef chunks", image_url=realistic_food_images["Beef Caldereta with Rice"]),
-            MenuItem(name="Crispy Lumpiang Shanghai (4pcs)", category="Snacks", price=35.0, description="Crunchy spring rolls with sweet chili sauce", image_url=realistic_food_images["Crispy Lumpiang Shanghai (4pcs)"]),
-            MenuItem(name="Pancit Canton Guisado", category="Snacks", price=40.0, description="Stir-fried noodles loaded with veggies and meat", image_url=realistic_food_images["Pancit Canton Guisado"]),
-            MenuItem(name="Iced Calamansi Juice", category="Drinks", price=20.0, description="Refreshing local citrus drink", image_url=realistic_food_images["Iced Calamansi Juice"]),
-            MenuItem(name="Bottled Mineral Water (500ml)", category="Drinks", price=15.0, description="Purified drinking water", image_url=realistic_food_images["Bottled Mineral Water (500ml)"]),
-            MenuItem(name="Special Halo-Halo", category="Desserts", price=50.0, description="Shaved ice dessert with sweet beans, jelly, and ube", image_url=realistic_food_images["Special Halo-Halo"])
+            MenuItem(name="Chicken Adobo with Rice", category="Meals", price=65.0, description="Classic Filipino savory adobo served with hot steamed rice", image_url=realistic_food_images["Chicken Adobo with Rice"]),
+            MenuItem(name="Pork Sinigang with Rice", category="Meals", price=75.0, description="Sour tamarind broth with tender pork and fresh vegetables", image_url=realistic_food_images["Pork Sinigang with Rice"]),
+            MenuItem(name="Beef Caldereta with Rice", category="Meals", price=85.0, description="Hearty beef tomato stew with bell peppers and potatoes", image_url=realistic_food_images["Beef Caldereta with Rice"]),
+            MenuItem(name="Crispy Lumpiang Shanghai (4pcs)", category="Snacks", price=35.0, description="Deep-fried golden spring rolls served with sweet chili dip", image_url=realistic_food_images["Crispy Lumpiang Shanghai (4pcs)"]),
+            MenuItem(name="Pancit Canton Guisado", category="Snacks", price=40.0, description="Stir-fried egg noodles tossed with fresh veggies and sliced meats", image_url=realistic_food_images["Pancit Canton Guisado"]),
+            MenuItem(name="Iced Calamansi Juice", category="Drinks", price=20.0, description="Freshly squeezed Philippine citrus served ice-cold", image_url=realistic_food_images["Iced Calamansi Juice"]),
+            MenuItem(name="Bottled Mineral Water (500ml)", category="Drinks", price=15.0, description="Purified drinking water bottle", image_url=realistic_food_images["Bottled Mineral Water (500ml)"]),
+            MenuItem(name="Special Halo-Halo", category="Desserts", price=50.0, description="Shaved ice dessert layered with sweet beans, ube, and leche flan", image_url=realistic_food_images["Special Halo-Halo"])
         ]
         db.session.bulk_save_objects(sample_menu)
 
-    # Auto-update existing items in database if they don't have realistic images yet
     for item in MenuItem.query.all():
         if not item.image_url and item.name in realistic_food_images:
             item.image_url = realistic_food_images[item.name]
