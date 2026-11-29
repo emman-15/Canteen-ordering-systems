@@ -1,41 +1,113 @@
 {% extends 'base.html' %}
 
-{% block title %}My Wallet - CMDI Canteen{% endblock %}
+{% block title %}My Digital Wallet - CMDI Canteen{% endblock %}
 
 {% block content %}
-<div class="row justify-content-center">
-    <div class="col-md-6 col-lg-5">
-        <div class="card card-custom p-4 shadow text-center mb-4" style="background: linear-gradient(135deg, #0d3b66 0%, #1e4b7a 100%); color: white;">
-            <p class="text-white-50 small mb-1 text-uppercase fw-semibold">Current Wallet Balance</p>
-            <h1 class="display-5 fw-bold mb-0" style="color: #ff9d42;">₱{{ '%.2f'|format(user.wallet_balance) }}</h1>
-            <p class="small text-white-50 mt-2 mb-0">CARD-MRI Development Institute Cashless Canteen ID</p>
+<div class="row g-4">
+    <!-- WALLET PASSBOOK CARD -->
+    <div class="col-lg-5">
+        <div class="card card-custom p-4 shadow-sm text-white mb-4" 
+             style="background: linear-gradient(135deg, #0d3b66 0%, #174d80 100%); border-radius: 16px;">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <span class="badge bg-light text-dark px-3 py-1 fw-bold">CMDI CASHLESS ID</span>
+                <i class="fa-solid fa-wifi text-warning fs-5"></i>
+            </div>
+            
+            <p class="text-white-50 small mb-1 text-uppercase fw-semibold">Available Canteen Credits</p>
+            <h1 class="display-5 fw-bold mb-3" style="color: #ff9d42;">₱{{ '%.2f'|format(user.wallet_balance) }}</h1>
+            
+            <div class="d-flex justify-content-between align-items-end pt-3 border-top border-white-50">
+                <div>
+                    <div class="small text-white-50 text-uppercase" style="font-size: 11px;">Account Holder</div>
+                    <div class="fw-bold">{{ user.name or user.username }}</div>
+                </div>
+                <div class="text-end">
+                    <div class="small text-white-50 text-uppercase" style="font-size: 11px;">ID Number</div>
+                    <div class="fw-semibold">{{ user.student_id or 'CMDI-MEMBER' }}</div>
+                </div>
+            </div>
         </div>
 
+        <!-- RELOAD ACCOUNT CARD -->
         <div class="card card-custom p-4 shadow-sm">
-            <h5 class="fw-bold mb-3" style="color: var(--cmdi-blue);"><i class="fa-solid fa-circle-plus me-2 text-warning"></i>Reload Wallet Balance</h5>
-            <p class="text-muted small">Enter the amount you wish to credit into your canteen account:</p>
+            <h5 class="fw-bold mb-2" style="color: var(--cmdi-blue);"><i class="fa-solid fa-plus-circle text-warning me-2"></i>Reload Canteen Credits</h5>
+            <p class="text-muted small mb-3">You may top up directly at the Canteen Cashier Station or submit a cashless reload reference.</p>
 
             <form method="POST">
                 <div class="mb-3">
-                    <label class="form-label fw-semibold small">Amount (₱)</label>
+                    <label class="form-label fw-semibold small">Reload Amount (₱)</label>
                     <div class="input-group">
                         <span class="input-group-text bg-light fw-bold">₱</span>
                         <input type="number" step="any" name="amount" id="reloadAmount" class="form-control" placeholder="e.g. 100" required>
                     </div>
                 </div>
 
-                <!-- QUICK PRESET CHIPS -->
-                <div class="d-flex gap-2 mb-4">
+                <div class="d-flex gap-2 mb-3">
                     <button type="button" class="btn btn-sm btn-outline-secondary flex-grow-1" onclick="setAmt(50)">+ ₱50</button>
                     <button type="button" class="btn btn-sm btn-outline-secondary flex-grow-1" onclick="setAmt(100)">+ ₱100</button>
                     <button type="button" class="btn btn-sm btn-outline-secondary flex-grow-1" onclick="setAmt(200)">+ ₱200</button>
                     <button type="button" class="btn btn-sm btn-outline-secondary flex-grow-1" onclick="setAmt(500)">+ ₱500</button>
                 </div>
 
-                <button type="submit" class="btn btn-cmdi-orange w-100 py-2 rounded-pill fw-semibold shadow-sm">
-                    <i class="fa-solid fa-wallet me-2"></i> Reload Balance
+                <div class="mb-3">
+                    <label class="form-label fw-semibold small">Payment Reference / Notes (Optional)</label>
+                    <input type="text" name="reference_no" class="form-control form-control-sm" placeholder="e.g. GCash Ref # or Cashier Receipt No.">
+                </div>
+
+                <button type="submit" class="btn btn-cmdi-orange w-100 py-2 rounded-pill fw-bold shadow-sm">
+                    <i class="fa-solid fa-credit-card me-2"></i> Credit My Account
                 </button>
             </form>
+        </div>
+    </div>
+
+    <!-- TRANSACTION LEDGER (HISTORY OF PASOK AT LABAS NG PERA) -->
+    <div class="col-lg-7">
+        <div class="card card-custom p-4 shadow-sm h-100">
+            <h5 class="fw-bold mb-3" style="color: var(--cmdi-blue);"><i class="fa-solid fa-clock-rotate-left text-warning me-2"></i>Transaction Ledger & Audit Trail</h5>
+
+            <div class="table-responsive">
+                <table class="table align-middle">
+                    <thead class="text-muted small">
+                        <tr>
+                            <th>Date & Time</th>
+                            <th>Description</th>
+                            <th>Type</th>
+                            <th class="text-end">Amount</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for tx in transactions %}
+                        <tr>
+                            <td class="small text-muted">{{ tx.created_at.strftime('%b %d, %Y - %I:%M %p') }}</td>
+                            <td>
+                                <div class="fw-semibold small">{{ tx.description or 'Wallet Transaction' }}</div>
+                                {% if tx.reference_no %}<span class="badge bg-light text-muted border" style="font-size: 10px;">Ref: {{ tx.reference_no }}</span>{% endif %}
+                            </td>
+                            <td>
+                                {% if tx.transaction_type == 'reload' %}
+                                    <span class="badge bg-success-subtle text-success border border-success">RELOAD</span>
+                                {% elif tx.transaction_type == 'order_refund' %}
+                                    <span class="badge bg-info-subtle text-info border border-info">REFUND</span>
+                                {% else %}
+                                    <span class="badge bg-warning-subtle text-warning border border-warning">PURCHASE</span>
+                                {% endif %}
+                            </td>
+                            <td class="text-end fw-bold {% if tx.amount > 0 %}text-success{% else %}text-danger{% endif %}">
+                                {% if tx.amount > 0 %}+₱{{ '%.2f'|format(tx.amount) }}{% else %}-₱{{ '%.2f'|format(tx.amount|abs) }}{% endif %}
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="4" class="text-center py-5 text-muted">
+                                <i class="fa-solid fa-receipt fa-2x mb-2 text-muted"></i>
+                                <p class="mb-0">No transaction records yet. Your payments and reloads will appear here.</p>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
         </div>
     </div>
 </div>
