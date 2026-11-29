@@ -10,33 +10,55 @@
     </div>
 </div>
 
+<!-- CATEGORY FILTER PILLS -->
 <div class="d-flex flex-wrap gap-2 mb-4">
     {% for cat in categories %}
         <a href="{{ url_for('menu', category=cat) }}" 
-           class="btn rounded-pill px-4 py-2 {% if selected_category == cat %}btn-cmdi-orange{% else %}btn-outline-secondary bg-white{% endif %}">
+           class="btn rounded-pill px-4 py-2 fw-semibold {% if selected_category == cat %}btn-cmdi-orange shadow-sm{% else %}btn-outline-secondary bg-white{% endif %}">
             {{ cat }}
         </a>
     {% endfor %}
 </div>
 
+<!-- MENU ITEMS GRID -->
 <div class="row g-4">
     {% for item in items %}
     <div class="col-md-6 col-lg-3">
-        <div class="card card-custom h-100 p-3 d-flex flex-column justify-content-between">
+        <div class="card card-custom h-100 overflow-hidden d-flex flex-column justify-content-between border shadow-sm">
             <div>
-                <div class="d-flex justify-content-between align-items-start mb-2">
-                    <span class="badge rounded-pill bg-light text-dark border">{{ item.category }}</span>
-                    <span class="fw-bold fs-5" style="color: var(--cmdi-orange);">₱{{ '%.2f'|format(item.price) }}</span>
+                <!-- REALISTIC FOOD IMAGE -->
+                <div style="height: 180px; overflow: hidden; position: relative; background-color: #e9ecef;">
+                    <img src="{{ item.image_url or 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80' }}" 
+                         alt="{{ item.name }}" 
+                         style="width: 100%; height: 100%; object-fit: cover; transition: transform 0.3s ease;"
+                         onmouseover="this.style.transform='scale(1.05)'"
+                         onmouseout="this.style.transform='scale(1)'"
+                         loading="lazy">
+                    <span class="badge rounded-pill position-absolute top-0 start-0 m-2 px-3 py-1 shadow-sm" style="background-color: var(--cmdi-blue); color: white; font-size: 11px;">
+                        {{ item.category }}
+                    </span>
                 </div>
-                <h5 class="fw-bold mb-2" style="color: var(--cmdi-blue);">{{ item.name }}</h5>
-                <p class="text-muted small mb-3">{{ item.description or 'Masarap at sariwa araw-araw.' }}</p>
+
+                <div class="p-3">
+                    <div class="d-flex justify-content-between align-items-start mb-2">
+                        <h5 class="fw-bold mb-0 text-truncate" style="color: var(--cmdi-blue);" title="{{ item.name }}">{{ item.name }}</h5>
+                    </div>
+                    <p class="text-muted small mb-2" style="min-height: 38px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">
+                        {{ item.description or 'Masarap at sariwa araw-araw.' }}
+                    </p>
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span class="fw-bold fs-5" style="color: var(--cmdi-orange);">₱{{ '%.2f'|format(item.price) }}</span>
+                    </div>
+                </div>
             </div>
 
-            <form method="POST" action="{{ url_for('add_to_cart', item_id=item.id) }}">
-                <button type="submit" class="btn btn-cmdi-orange w-100 rounded-pill">
-                    <i class="fa-solid fa-plus me-1"></i> Add to Cart
-                </button>
-            </form>
+            <div class="p-3 pt-0">
+                <form method="POST" action="{{ url_for('add_to_cart', item_id=item.id) }}">
+                    <button type="submit" class="btn btn-cmdi-orange w-100 rounded-pill fw-semibold shadow-sm">
+                        <i class="fa-solid fa-cart-plus me-1"></i> Add to Cart
+                    </button>
+                </form>
+            </div>
         </div>
     </div>
     {% else %}
