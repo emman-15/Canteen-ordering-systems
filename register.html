@@ -3,42 +3,49 @@
 {% block title %}Create Account - CMDI Canteen{% endblock %}
 
 {% block content %}
-<div class="row justify-content-center align-items-center" style="min-height: 65vh;">
-    <div class="col-md-5 col-lg-4">
-        <div class="card card-custom p-4 shadow">
+<div class="row justify-content-center align-items-center" style="min-height: 70vh;">
+    <div class="col-md-6 col-lg-5">
+        <div class="card card-custom p-4 shadow-sm border-0">
             <div class="text-center mb-4">
                 <div class="d-inline-flex align-items-center justify-content-center rounded-circle mb-3" 
-                     style="width: 70px; height: 70px; background-color: rgba(13, 59, 102, 0.1); border: 2px solid var(--cmdi-blue);">
-                    <i class="fa-solid fa-user-plus fa-2x" style="color: var(--cmdi-blue);"></i>
+                     style="width: 72px; height: 72px; background-color: rgba(255, 114, 0, 0.1); border: 2px solid var(--cmdi-orange);">
+                    <i class="fa-solid fa-id-card fa-2x" style="color: var(--cmdi-orange);"></i>
                 </div>
-                <h4 class="fw-bold mb-1" style="color: var(--cmdi-blue);">Create an Account</h4>
-                <p class="text-muted small">CARD-MRI Development Institute, Inc.</p>
+                <h4 class="fw-bold mb-1" style="color: var(--cmdi-blue);">Account Registration</h4>
+                <p class="text-muted small">CARD-MRI Development Institute, Inc. (Bay, Laguna)</p>
             </div>
 
             <form method="POST" action="{{ url_for('register') }}">
-                <div class="mb-3">
-                    <label class="form-label fw-semibold small">Full Name</label>
-                    <input type="text" name="name" class="form-control" placeholder="e.g. Juan Dela Cruz" required>
+                <div class="row g-2 mb-3">
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold small">Full Name <span class="text-danger">*</span></label>
+                        <input type="text" name="name" class="form-control" placeholder="e.g. Maria Santos" required>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold small">Student / Employee ID <span class="text-danger">*</span></label>
+                        <input type="text" name="student_id" class="form-control" placeholder="e.g. CMDI-2026-0189" required>
+                    </div>
                 </div>
 
                 <div class="mb-3">
-                    <label class="form-label fw-semibold small">Username</label>
-                    <input type="text" name="username" class="form-control" placeholder="e.g. juan2026" required>
+                    <label class="form-label fw-semibold small">Preferred Username <span class="text-danger">*</span></label>
+                    <input type="text" name="username" class="form-control" placeholder="Choose a unique username" required>
                 </div>
 
                 <div class="mb-4">
-                    <label class="form-label fw-semibold small">Password</label>
-                    <input type="password" name="password" class="form-control" placeholder="Create a secure password" required>
+                    <label class="form-label fw-semibold small">Password <span class="text-danger">*</span></label>
+                    <input type="password" name="password" class="form-control" placeholder="Create a secure password" required minlength="6">
+                    <span class="form-text small text-muted">Must be at least 6 characters.</span>
                 </div>
 
                 <button type="submit" class="btn btn-cmdi-blue w-100 py-2 mb-3 shadow-sm fw-bold">
-                    <i class="fa-solid fa-check me-2"></i> Register Account
+                    <i class="fa-solid fa-user-plus me-2"></i> Complete Registration
                 </button>
             </form>
 
-            <div class="text-center">
-                <span class="text-muted small">Already have an account? </span>
-                <a href="{{ url_for('login') }}" class="fw-bold text-decoration-none" style="color: var(--cmdi-orange);">Sign In Here</a>
+            <div class="text-center pt-2 border-top">
+                <span class="text-muted small">Already registered? </span>
+                <a href="{{ url_for('login') }}" class="fw-bold text-decoration-none" style="color: var(--cmdi-orange);">Sign In to Portal</a>
             </div>
         </div>
     </div>
