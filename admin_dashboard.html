@@ -5,110 +5,80 @@
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-4 pb-2 border-bottom">
     <div>
-        <h2 class="fw-bold mb-1" style="color: var(--cmdi-blue);"><i class="fa-solid fa-gauge me-2 text-warning"></i>Admin Dashboard</h2>
-        <p class="text-muted mb-0">CARD-MRI Development Institute, Inc. - Canteen Control Center</p>
-    </div>
-    <div class="d-flex gap-2">
-        <a href="{{ url_for('admin_menu') }}" class="btn btn-cmdi-orange rounded-pill">
-            <i class="fa-solid fa-plus me-1"></i> Add Menu Item
-        </a>
-        <a href="{{ url_for('admin_orders') }}" class="btn btn-cmdi-blue rounded-pill">
-            <i class="fa-solid fa-list-check me-1"></i> View Orders
-        </a>
+        <h3 class="fw-bold mb-1" style="color: var(--cmdi-blue);"><i class="fa-solid fa-chart-line me-2 text-warning"></i>Operations Dashboard</h3>
+        <p class="text-muted mb-0">Overview of orders, kitchen queue, and daily canteen performance.</p>
     </div>
 </div>
 
-<div class="row g-4 mb-4">
+<!-- STATS CARDS -->
+<div class="row g-3 mb-4">
     <div class="col-md-3">
-        <div class="card card-custom p-3 border-start border-4 border-primary">
-            <div class="d-flex justify-content-between align-items-center">
-                <div>
-                    <p class="text-muted small mb-1 fw-bold">TOTAL SALES</p>
-                    <h3 class="fw-bold mb-0" style="color: var(--cmdi-orange);">₱{{ '%.2f'|format(total_sales or 0) }}</h3>
-                </div>
-                <div class="bg-light p-3 rounded-circle text-primary">
-                    <i class="fa-solid fa-peso-sign fa-2x"></i>
-                </div>
-            </div>
+        <div class="card card-custom p-3 shadow-sm border-start border-4 border-primary">
+            <span class="text-muted small fw-semibold">Total Orders</span>
+            <h3 class="fw-bold mb-0 mt-1" style="color: var(--cmdi-blue);">{{ total_orders }}</h3>
         </div>
     </div>
-
     <div class="col-md-3">
-        <div class="card card-custom p-3 border-start border-4 border-warning">
-            <div class="d-flex justify-content-between align-items-center">
-                <div>
-                    <p class="text-muted small mb-1 fw-bold">PENDING ORDERS</p>
-                    <h3 class="fw-bold mb-0 text-warning">{{ pending_orders }}</h3>
-                </div>
-                <div class="bg-light p-3 rounded-circle text-warning">
-                    <i class="fa-solid fa-clock fa-2x"></i>
-                </div>
-            </div>
+        <div class="card card-custom p-3 shadow-sm border-start border-4 border-warning">
+            <span class="text-muted small fw-semibold">Pending Orders</span>
+            <h3 class="fw-bold mb-0 mt-1 text-warning">{{ pending_orders }}</h3>
         </div>
     </div>
-
     <div class="col-md-3">
-        <div class="card card-custom p-3 border-start border-4 border-success">
-            <div class="d-flex justify-content-between align-items-center">
-                <div>
-                    <p class="text-muted small mb-1 fw-bold">TOTAL ORDERS</p>
-                    <h3 class="fw-bold mb-0 text-success">{{ total_orders }}</h3>
-                </div>
-                <div class="bg-light p-3 rounded-circle text-success">
-                    <i class="fa-solid fa-receipt fa-2x"></i>
-                </div>
-            </div>
+        <div class="card card-custom p-3 shadow-sm border-start border-4 border-success">
+            <span class="text-muted small fw-semibold">Total Sales</span>
+            <h3 class="fw-bold mb-0 mt-1 text-success">₱{{ '%.2f'|format(total_sales) }}</h3>
         </div>
     </div>
-
     <div class="col-md-3">
-        <div class="card card-custom p-3 border-start border-4 border-info">
-            <div class="d-flex justify-content-between align-items-center">
-                <div>
-                    <p class="text-muted small mb-1 fw-bold">USERS REGISTERED</p>
-                    <h3 class="fw-bold mb-0 text-info">{{ total_users }}</h3>
-                </div>
-                <div class="bg-light p-3 rounded-circle text-info">
-                    <i class="fa-solid fa-users fa-2x"></i>
-                </div>
-            </div>
+        <div class="card card-custom p-3 shadow-sm border-start border-4 border-info">
+            <span class="text-muted small fw-semibold">Registered Users</span>
+            <h3 class="fw-bold mb-0 mt-1 text-info">{{ total_users }}</h3>
         </div>
     </div>
 </div>
 
+<!-- RECENT ORDERS TABLE -->
 <div class="card card-custom p-4 shadow-sm">
     <div class="d-flex justify-content-between align-items-center mb-3">
-        <h5 class="fw-bold mb-0" style="color: var(--cmdi-blue);">Kamakailang mga Order</h5>
-        <a href="{{ url_for('admin_orders') }}" class="btn btn-sm btn-outline-secondary">Lahat ng Orders &rarr;</a>
+        <h5 class="fw-bold mb-0" style="color: var(--cmdi-blue);">Recent Customer Orders</h5>
+        <a href="{{ url_for('admin_orders') }}" class="btn btn-sm btn-outline-primary rounded-pill">View All Orders</a>
     </div>
 
     <div class="table-responsive">
         <table class="table align-middle">
-            <thead>
-                <tr class="text-muted small">
-                    <th>Order ID</th>
+            <thead class="text-muted small">
+                <tr>
+                    <th>Order #</th>
                     <th>Customer</th>
                     <th>Type</th>
-                    <th>Halaga</th>
-                    <th>Bayad</th>
+                    <th>Total</th>
                     <th>Status</th>
-                    <th>Oras</th>
+                    <th>Date & Time</th>
                 </tr>
             </thead>
             <tbody>
-                {% for o in recent_orders %}
+                {% for order in recent_orders %}
                 <tr>
-                    <td class="fw-bold">#{{ o.id }}</td>
-                    <td>{{ o.user.name or o.user.username }}</td>
-                    <td><span class="badge bg-light text-dark border">{{ o.order_type|upper }}</span></td>
-                    <td class="fw-bold" style="color: var(--cmdi-orange);">₱{{ '%.2f'|format(o.total_amount) }}</td>
-                    <td><span class="badge {% if o.payment_status == 'paid' %}bg-success{% else %}bg-warning text-dark{% endif %}">{{ o.payment_status }}</span></td>
-                    <td><span class="badge bg-primary">{{ o.status }}</span></td>
-                    <td class="small text-muted">{{ o.created_at.strftime('%b %d, %I:%M %p') }}</td>
+                    <td class="fw-bold">#{{ order.id }}</td>
+                    <td>{{ order.user.name or order.user.username }}</td>
+                    <td><span class="badge bg-light text-dark border text-uppercase">{{ order.order_type }}</span></td>
+                    <td class="fw-bold" style="color: var(--cmdi-orange);">₱{{ '%.2f'|format(order.total_amount) }}</td>
+                    <td>
+                        <span class="badge rounded-pill text-uppercase px-2 py-1
+                            {% if order.status == 'pending' %}bg-warning text-dark
+                            {% elif order.status == 'preparing' %}bg-info text-dark
+                            {% elif order.status == 'ready' %}bg-primary text-white
+                            {% elif order.status == 'completed' %}bg-success text-white
+                            {% else %}bg-secondary text-white{% endif %}">
+                            {{ order.status }}
+                        </span>
+                    </td>
+                    <td class="small text-muted">{{ order.created_at.strftime('%b %d, %I:%M %p') }}</td>
                 </tr>
                 {% else %}
                 <tr>
-                    <td colspan="7" class="text-center text-muted py-4">Wala pang natatanggap na order.</td>
+                    <td colspan="6" class="text-center py-4 text-muted">No orders recorded yet.</td>
                 </tr>
                 {% endfor %}
             </tbody>
