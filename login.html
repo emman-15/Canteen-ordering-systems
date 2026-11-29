@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 
-{% block title %}Login - CMDI Canteen{% endblock %}
+{% block title %}Sign In - CMDI Canteen{% endblock %}
 
 {% block content %}
 <div class="row justify-content-center align-items-center" style="min-height: 65vh;">
@@ -20,7 +20,7 @@
                     <label class="form-label fw-semibold small">Username</label>
                     <div class="input-group">
                         <span class="input-group-text bg-light"><i class="fa-solid fa-user text-muted"></i></span>
-                        <input type="text" name="username" id="username" class="form-control" placeholder="I-type ang username" required>
+                        <input type="text" name="username" id="username" class="form-control" placeholder="Enter your username" required>
                     </div>
                 </div>
 
@@ -28,22 +28,22 @@
                     <label class="form-label fw-semibold small">Password</label>
                     <div class="input-group">
                         <span class="input-group-text bg-light"><i class="fa-solid fa-lock text-muted"></i></span>
-                        <input type="password" name="password" id="password" class="form-control" placeholder="I-type ang password" required>
+                        <input type="password" name="password" id="password" class="form-control" placeholder="Enter your password" required>
                     </div>
                 </div>
 
-                <button type="submit" class="btn btn-cmdi-orange w-100 py-2 mb-3 shadow-sm">
-                    <i class="fa-solid fa-right-to-bracket me-2"></i> Mag-Sign In
+                <button type="submit" class="btn btn-cmdi-orange w-100 py-2 mb-3 shadow-sm fw-bold">
+                    <i class="fa-solid fa-right-to-bracket me-2"></i> Sign In
                 </button>
             </form>
 
             <div class="text-center mb-3">
-                <span class="text-muted small">Wala ka pang account? </span>
-                <a href="{{ url_for('register') }}" class="fw-bold text-decoration-none" style="color: var(--cmdi-orange);">Mag-register Dito</a>
+                <span class="text-muted small">Don't have an account? </span>
+                <a href="{{ url_for('register') }}" class="fw-bold text-decoration-none" style="color: var(--cmdi-orange);">Register Here</a>
             </div>
 
             <div class="border-top pt-3 text-center">
-                <p class="text-muted small mb-2 fw-semibold">Quick Login (Subukan):</p>
+                <p class="text-muted small mb-2 fw-semibold">Quick Demo Login:</p>
                 <div class="d-flex justify-content-center gap-2">
                     <button type="button" class="btn btn-sm btn-outline-primary" onclick="setCreds('student', 'student123')">
                         <i class="fa-solid fa-user-graduate me-1"></i> Student
