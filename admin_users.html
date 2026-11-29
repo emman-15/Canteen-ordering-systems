@@ -1,32 +1,42 @@
 {% extends 'base.html' %}
 
-{% block title %}Manage Users - Admin{% endblock %}
+{% block title %}Student Accounts - CMDI Canteen{% endblock %}
 
 {% block content %}
-<h2 class="fw-bold mb-4" style="color: var(--cmdi-blue);"><i class="fa-solid fa-users me-2 text-warning"></i>Mga Rehistradong Gumagamit (Users)</h2>
+<h3 class="fw-bold mb-4" style="color: var(--cmdi-blue);"><i class="fa-solid fa-users me-2 text-warning"></i>Student Accounts & Wallets</h3>
 
 <div class="card card-custom p-4 shadow-sm">
     <div class="table-responsive">
         <table class="table align-middle">
-            <thead>
-                <tr class="text-muted small">
-                    <th>ID</th>
+            <thead class="text-muted small">
+                <tr>
+                    <th>User ID</th>
+                    <th>Name</th>
                     <th>Username</th>
-                    <th>Pangalan</th>
                     <th>Role</th>
-                    <th>Wallet Balance</th>
-                    <th>Petsa ng Pagrehistro</th>
+                    <th>Current Balance</th>
+                    <th>Manual Balance Adjustment</th>
                 </tr>
             </thead>
             <tbody>
                 {% for u in users %}
                 <tr>
                     <td>#{{ u.id }}</td>
-                    <td class="fw-bold" style="color: var(--cmdi-blue);">{{ u.username }}</td>
-                    <td>{{ u.name or '-' }}</td>
-                    <td><span class="badge {% if u.role == 'admin' %}bg-dark{% else %}bg-primary{% endif %}">{{ u.role|upper }}</span></td>
-                    <td class="fw-bold" style="color: var(--cmdi-orange);">₱{{ '%.2f'|format(u.wallet_balance) }}</td>
-                    <td class="small text-muted">{{ u.created_at.strftime('%b %d, %Y') }}</td>
+                    <td class="fw-semibold">{{ u.name or '-' }}</td>
+                    <td><code>{{ u.username }}</code></td>
+                    <td>
+                        <span class="badge {% if u.role == 'admin' %}bg-dark{% else %}bg-primary{% endif %} text-uppercase">
+                            {{ u.role }}
+                        </span>
+                    </td>
+                    <td class="fw-bold fs-6" style="color: var(--cmdi-orange);">₱{{ '%.2f'|format(u.wallet_balance) }}</td>
+                    <td>
+                        <!-- FORM TO MANUALLY ADJUST WALLET BALANCE -->
+                        <form method="POST" action="{{ url_for('admin_update_balance', user_id=u.id) }}" class="d-flex gap-2" style="max-width: 250px;">
+                            <input type="number" step="any" name="balance" class="form-control form-control-sm" value="{{ '%.2f'|format(u.wallet_balance) }}" required>
+                            <button type="submit" class="btn btn-sm btn-cmdi-orange text-nowrap">Save</button>
+                        </form>
+                    </td>
                 </tr>
                 {% endfor %}
             </tbody>
