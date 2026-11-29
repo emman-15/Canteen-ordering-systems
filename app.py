@@ -120,7 +120,6 @@ class Order(db.Model):
     payment_status = db.Column(db.String(20), default='paid')
     status = db.Column(db.String(20), default='pending')
     
-    # Campus Delivery Fields
     delivery_address = db.Column(db.String(255), nullable=True)
     contact_number = db.Column(db.String(50), nullable=True)
     delivery_notes = db.Column(db.String(255), nullable=True)
