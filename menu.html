@@ -24,19 +24,27 @@
 <div class="row g-4">
     {% for item in items %}
     <div class="col-md-6 col-lg-3">
-        <div class="card card-custom h-100 overflow-hidden d-flex flex-column justify-content-between border shadow-sm">
+        <div class="card card-custom h-100 overflow-hidden d-flex flex-column justify-content-between border shadow-sm {% if not item.is_available %}opacity-75{% endif %}">
             <div>
-                <!-- REALISTIC FOOD IMAGE -->
+                <!-- FOOD IMAGE -->
                 <div style="height: 180px; overflow: hidden; position: relative; background-color: #e9ecef;">
                     <img src="{{ item.image_url or 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80' }}" 
                          alt="{{ item.name }}" 
-                         style="width: 100%; height: 100%; object-fit: cover; transition: transform 0.3s ease;"
-                         onmouseover="this.style.transform='scale(1.05)'"
+                         style="width: 100%; height: 100%; object-fit: cover; transition: transform 0.3s ease; {% if not item.is_available %}filter: grayscale(80%);{% endif %}"
+                         onmouseover="if({{ 'true' if item.is_available else 'false' }}) this.style.transform='scale(1.05)'"
                          onmouseout="this.style.transform='scale(1)'"
                          loading="lazy">
+                    
                     <span class="badge rounded-pill position-absolute top-0 start-0 m-2 px-3 py-1 shadow-sm" style="background-color: var(--cmdi-blue); color: white; font-size: 11px;">
                         {{ item.category }}
                     </span>
+
+                    <!-- NOT AVAILABLE / SOLD OUT BADGE -->
+                    {% if not item.is_available %}
+                    <span class="badge rounded-pill position-absolute top-0 end-0 m-2 px-3 py-1 bg-danger shadow-sm fw-bold">
+                        SOLD OUT
+                    </span>
+                    {% endif %}
                 </div>
 
                 <div class="p-3">
@@ -52,8 +60,9 @@
                 </div>
             </div>
 
-            <!-- QUANTITY SELECTOR (+) / (-) AND ADD TO CART -->
+            <!-- CONTROLS: ADD TO CART O DISABLED (KUNG SOLD OUT) -->
             <div class="p-3 pt-0">
+                {% if item.is_available %}
                 <form method="POST" action="{{ url_for('add_to_cart', item_id=item.id) }}">
                     <div class="d-flex align-items-center gap-2">
                         <div class="input-group input-group-sm" style="width: 105px;">
@@ -66,6 +75,11 @@
                         </button>
                     </div>
                 </form>
+                {% else %}
+                <button type="button" class="btn btn-secondary btn-sm w-100 rounded-pill py-2 fw-semibold" disabled>
+                    <i class="fa-solid fa-ban me-1"></i> Not Available
+                </button>
+                {% endif %}
             </div>
         </div>
     </div>
