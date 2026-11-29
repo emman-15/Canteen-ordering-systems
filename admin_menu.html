@@ -1,63 +1,142 @@
 {% extends 'base.html' %}
 
-{% block title %}Manage Menu - Admin{% endblock %}
+{% block title %}Menu Management - CMDI Admin{% endblock %}
 
 {% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 pb-2 border-bottom">
+    <div>
+        <h3 class="fw-bold mb-1" style="color: var(--cmdi-blue);"><i class="fa-solid fa-utensils me-2 text-warning"></i>Canteen Menu Management</h3>
+        <p class="text-muted mb-0">Add new dishes, set items to Available or Not Available (Sold Out), or delete dishes.</p>
+    </div>
+</div>
+
 <div class="row g-4">
+    <!-- 1. ADD NEW FOOD ITEM FORM -->
     <div class="col-lg-4">
-        <div class="card card-custom p-4 shadow-sm">
-            <h4 class="fw-bold mb-3" style="color: var(--cmdi-blue);"><i class="fa-solid fa-plus me-2 text-warning"></i>Magdagdag ng Pagkain</h4>
+        <div class="card card-custom p-4 shadow-sm border-top border-4 border-warning sticky-top" style="top: 80px;">
+            <h5 class="fw-bold mb-3" style="color: var(--cmdi-blue);"><i class="fa-solid fa-circle-plus text-warning me-2"></i>Add New Food Item</h5>
+            
             <form method="POST" action="{{ url_for('admin_menu') }}">
                 <div class="mb-3">
-                    <label class="form-label small fw-semibold">Pangalan ng Ulam / Inumin:</label>
-                    <input type="text" name="name" class="form-control" placeholder="Hal. Sinigang na Baboy" required>
+                    <label class="form-label small fw-semibold">Dish / Item Name <span class="text-danger">*</span></label>
+                    <input type="text" name="name" class="form-control" placeholder="e.g. Pork Menudo with Rice" required>
                 </div>
+
+                <div class="row g-2 mb-3">
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Category <span class="text-danger">*</span></label>
+                        <select name="category" class="form-select" required>
+                            <option value="Meals">Meals</option>
+                            <option value="Snacks">Snacks</option>
+                            <option value="Drinks">Drinks</option>
+                            <option value="Desserts">Desserts</option>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">Price (₱) <span class="text-danger">*</span></label>
+                        <div class="input-group">
+                            <span class="input-group-text bg-light">₱</span>
+                            <input type="number" step="any" name="price" class="form-control" placeholder="65.00" required>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="mb-3">
-                    <label class="form-label small fw-semibold">Kategorya:</label>
-                    <select name="category" class="form-select" required>
-                        <option value="Meals">Meals</option>
-                        <option value="Snacks">Snacks</option>
-                        <option value="Drinks">Drinks</option>
-                        <option value="Desserts">Desserts</option>
+                    <label class="form-label small fw-semibold">Initial Status</label>
+                    <select name="is_available" class="form-select">
+                        <option value="1" selected>✅ Available (Ready to Order)</option>
+                        <option value="0">❌ Not Available (Sold Out)</option>
                     </select>
                 </div>
+
                 <div class="mb-3">
-                    <label class="form-label small fw-semibold">Presyo (₱):</label>
-                    <input type="number" step="any" min="1" name="price" class="form-control" placeholder="65.00" required>
+                    <label class="form-label small fw-semibold">Food Image URL (Optional)</label>
+                    <input type="url" name="image_url" class="form-control" placeholder="https://images.unsplash.com/...">
+                    <span class="form-text small text-muted">Paste image link. Leave blank for high-definition default photo.</span>
                 </div>
-                <div class="mb-4">
-                    <label class="form-label small fw-semibold">Maikling Deskripsyon:</label>
-                    <textarea name="description" class="form-control" rows="2" placeholder="Masarap at bagong luto..."></textarea>
+
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">Description</label>
+                    <textarea name="description" class="form-control" rows="2" placeholder="Briefly describe the ingredients or serving size..."></textarea>
                 </div>
-                <button type="submit" class="btn btn-cmdi-orange w-100 py-2 rounded-pill fw-bold">
-                    <i class="fa-solid fa-floppy-disk me-1"></i> I-Save sa Menu
+
+                <button type="submit" class="btn btn-cmdi-orange w-100 py-2 rounded-pill fw-semibold shadow-sm">
+                    <i class="fa-solid fa-plus me-1"></i> Add Dish to Menu
                 </button>
             </form>
         </div>
     </div>
 
+    <!-- 2. CURRENT MENU ITEMS & TOGGLE STATUS / DELETE -->
     <div class="col-lg-8">
         <div class="card card-custom p-4 shadow-sm">
-            <h4 class="fw-bold mb-3" style="color: var(--cmdi-blue);">Kasalukuyang Menu ng Canteen</h4>
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h5 class="fw-bold mb-0" style="color: var(--cmdi-blue);">Current Menu Dishes ({{ items|length }})</h5>
+                <span class="text-muted small">Click the status button to toggle Available / Not Available</span>
+            </div>
+
             <div class="table-responsive">
                 <table class="table align-middle">
-                    <thead>
-                        <tr class="text-muted small">
-                            <th>ID</th>
-                            <th>Pangalan</th>
-                            <th>Kategorya</th>
-                            <th>Presyo</th>
-                            <th>Status</th>
+                    <thead class="text-muted small">
+                        <tr>
+                            <th>Dish Details</th>
+                            <th>Category</th>
+                            <th>Price</th>
+                            <th class="text-center">Availability Status</th>
+                            <th class="text-end">Delete</th>
                         </tr>
                     </thead>
                     <tbody>
-                        {% for it in items %}
+                        {% for item in items %}
+                        <tr class="{% if not item.is_available %}bg-light opacity-75{% endif %}">
+                            <td>
+                                <div class="d-flex align-items-center gap-3">
+                                    <img src="{{ item.image_url or 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80' }}" 
+                                         alt="{{ item.name }}" 
+                                         class="rounded" 
+                                         style="width: 55px; height: 55px; object-fit: cover;">
+                                    <div>
+                                        <div class="fw-bold" style="color: var(--cmdi-blue);">{{ item.name }}</div>
+                                        <div class="text-muted small" style="max-width: 230px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                                            {{ item.description or 'No description provided.' }}
+                                        </div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td><span class="badge bg-light text-dark border">{{ item.category }}</span></td>
+                            <td class="fw-bold" style="color: var(--cmdi-orange);">₱{{ '%.2f'|format(item.price) }}</td>
+                            
+                            <!-- 1-CLICK TOGGLE: AVAILABLE VS NOT AVAILABLE -->
+                            <td class="text-center">
+                                <form method="POST" action="{{ url_for('admin_toggle_menu', item_id=item.id) }}">
+                                    {% if item.is_available %}
+                                        <button type="submit" class="btn btn-sm btn-success rounded-pill px-3 py-1 shadow-sm fw-semibold" title="Click to change to Not Available">
+                                            <i class="fa-solid fa-check me-1"></i> Available
+                                        </button>
+                                    {% else %}
+                                        <button type="submit" class="btn btn-sm btn-danger rounded-pill px-3 py-1 shadow-sm fw-semibold" title="Click to change to Available">
+                                            <i class="fa-solid fa-ban me-1"></i> Not Available
+                                        </button>
+                                    {% endif %}
+                                </form>
+                            </td>
+
+                            <!-- DELETE BUTTON WITH CONFIRMATION -->
+                            <td class="text-end">
+                                <form method="POST" action="{{ url_for('admin_delete_menu', item_id=item.id) }}" 
+                                      onsubmit="return confirm('Are you sure you want to delete \'{{ item.name }}\' from the menu?');">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger border-0 rounded-circle" title="Delete this dish">
+                                        <i class="fa-solid fa-trash-can fa-lg"></i>
+                                    </button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% else %}
                         <tr>
-                            <td>#{{ it.id }}</td>
-                            <td class="fw-bold" style="color: var(--cmdi-blue);">{{ it.name }}</td>
-                            <td><span class="badge bg-light text-dark border">{{ it.category }}</span></td>
-                            <td class="fw-bold" style="color: var(--cmdi-orange);">₱{{ '%.2f'|format(it.price) }}</td>
-                            <td><span class="badge bg-success">Available</span></td>
+                            <td colspan="5" class="text-center py-5 text-muted">
+                                <i class="fa-solid fa-bowl-food fa-2x mb-2"></i>
+                                <p class="mb-0">No dishes in the menu yet. Add your first item using the form on the left.</p>
+                            </td>
                         </tr>
                         {% endfor %}
                     </tbody>
