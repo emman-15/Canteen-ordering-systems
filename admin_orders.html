@@ -1,9 +1,9 @@
 {% extends 'base.html' %}
 
-{% block title %}Kitchen Orders - CMDI Canteen{% endblock %}
+{% block title %}Kitchen & Delivery Orders - CMDI Canteen{% endblock %}
 
 {% block content %}
-<h3 class="fw-bold mb-4" style="color: var(--cmdi-blue);"><i class="fa-solid fa-receipt me-2 text-warning"></i>Kitchen Order Management</h3>
+<h3 class="fw-bold mb-4" style="color: var(--cmdi-blue);"><i class="fa-solid fa-receipt me-2 text-warning"></i>Kitchen & Campus Delivery Orders</h3>
 
 <div class="card card-custom p-4 shadow-sm">
     <div class="table-responsive">
@@ -13,11 +13,11 @@
                     <th>Order ID</th>
                     <th>Customer</th>
                     <th>Items Ordered</th>
-                    <th>Total Amount</th>
-                    <th>Dining Option</th>
+                    <th>Total</th>
+                    <th>Delivery / Pickup Info</th>
                     <th>Payment</th>
-                    <th>Current Status</th>
-                    <th>Update Status</th>
+                    <th>Status</th>
+                    <th>Action</th>
                 </tr>
             </thead>
             <tbody>
@@ -36,28 +36,37 @@
                         </ul>
                     </td>
                     <td class="fw-bold" style="color: var(--cmdi-orange);">₱{{ '%.2f'|format(order.total_amount) }}</td>
-                    <td><span class="badge bg-light text-dark border text-uppercase">{{ order.order_type }}</span></td>
+                    <td>
+                        {% if order.order_type == 'delivery' %}
+                            <span class="badge bg-warning text-dark text-uppercase mb-1"><i class="fa-solid fa-motorcycle me-1"></i> DELIVERY</span>
+                            <div class="small fw-semibold text-primary"><i class="fa-solid fa-location-dot me-1"></i>{{ order.delivery_address }}</div>
+                            {% if order.contact_number %}<div class="small text-muted"><i class="fa-solid fa-phone me-1"></i>{{ order.contact_number }}</div>{% endif %}
+                            {% if order.delivery_notes %}<div class="small text-muted fst-italic">Note: {{ order.delivery_notes }}</div>{% endif %}
+                        {% else %}
+                            <span class="badge bg-light text-dark border text-uppercase">{{ order.order_type }}</span>
+                        {% endif %}
+                    </td>
                     <td>
                         <span class="badge {% if order.payment_status == 'paid' %}bg-success{% else %}bg-warning text-dark{% endif %} text-uppercase">
-                            {{ order.payment_method.replace('_', ' ') }} ({{ order.payment_status }})
+                            {{ order.payment_method.replace('_', ' ') }}
                         </span>
                     </td>
                     <td>
                         <span class="badge rounded-pill text-uppercase px-2 py-1
                             {% if order.status == 'pending' %}bg-warning text-dark
                             {% elif order.status == 'preparing' %}bg-info text-dark
-                            {% elif order.status == 'ready' %}bg-primary text-white
+                            {% elif order.status == 'out_for_delivery' %}bg-primary text-white
                             {% elif order.status == 'completed' %}bg-success text-white
                             {% else %}bg-secondary text-white{% endif %}">
-                            {{ order.status }}
+                            {{ order.status.replace('_', ' ') }}
                         </span>
                     </td>
                     <td>
                         <form method="POST" action="{{ url_for('update_order_status', order_id=order.id) }}" class="d-flex gap-1">
-                            <select name="status" class="form-select form-select-sm" style="width: 125px;">
+                            <select name="status" class="form-select form-select-sm" style="width: 140px;">
                                 <option value="pending" {% if order.status == 'pending' %}selected{% endif %}>Pending</option>
                                 <option value="preparing" {% if order.status == 'preparing' %}selected{% endif %}>Preparing</option>
-                                <option value="ready" {% if order.status == 'ready' %}selected{% endif %}>Ready</option>
+                                <option value="out_for_delivery" {% if order.status == 'out_for_delivery' %}selected{% endif %}>Out for Delivery 🛵</option>
                                 <option value="completed" {% if order.status == 'completed' %}selected{% endif %}>Completed</option>
                                 <option value="cancelled" {% if order.status == 'cancelled' %}selected{% endif %}>Cancelled</option>
                             </select>
