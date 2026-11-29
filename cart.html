@@ -8,7 +8,7 @@
 {% if cart_items %}
 <div class="row g-4">
     <!-- ITEMS LIST -->
-    <div class="col-lg-8">
+    <div class="col-lg-7">
         <div class="card card-custom p-4 shadow-sm">
             <div class="table-responsive">
                 <table class="table align-middle">
@@ -35,7 +35,6 @@
                             </td>
                             <td>₱{{ '%.2f'|format(row.item.price) }}</td>
                             <td class="text-center">
-                                <!-- INCREASE / DECREASE QUANTITY CONTROLS -->
                                 <div class="d-inline-flex align-items-center gap-1 border rounded-pill p-1 bg-light">
                                     <form method="POST" action="{{ url_for('update_cart_quantity', item_id=row.item.id, action='decrease') }}" class="d-inline">
                                         <button type="submit" class="btn btn-sm btn-light rounded-circle fw-bold px-2 py-0 border-0">-</button>
@@ -65,21 +64,47 @@
         </div>
     </div>
 
-    <!-- CHECKOUT SUMMARY -->
-    <div class="col-lg-4">
+    <!-- CHECKOUT & DELIVERY SUMMARY -->
+    <div class="col-lg-5">
         <div class="card card-custom p-4 shadow-sm">
-            <h5 class="fw-bold mb-3" style="color: var(--cmdi-blue);">Order Summary</h5>
+            <h5 class="fw-bold mb-3" style="color: var(--cmdi-blue);">Order & Delivery Options</h5>
             
             <form method="POST" action="{{ url_for('checkout') }}">
+                <!-- SERVICE TYPE SELECTOR -->
                 <div class="mb-3">
-                    <label class="form-label fw-semibold small">Dining Option</label>
-                    <select name="order_type" class="form-select">
-                        <option value="takeout">🥡 Takeout (Pickup at counter)</option>
+                    <label class="form-label fw-semibold small">Choose How to Receive Your Order</label>
+                    <select name="order_type" id="orderTypeSelect" class="form-select" onchange="toggleDeliveryFields()">
+                        <option value="delivery">🛵 Campus Delivery (Avoid lines - Direct to Room)</option>
+                        <option value="takeout">🥡 Counter Pickup / Takeout</option>
                         <option value="dine-in">🍽️ Dine-in (Eat at Canteen)</option>
                     </select>
                 </div>
 
-                <div class="mb-4">
+                <!-- DYNAMIC CAMPUS DELIVERY FIELDS -->
+                <div id="deliveryFields" class="p-3 mb-3 border rounded bg-light border-warning">
+                    <div class="d-flex align-items-center gap-2 mb-2 text-warning">
+                        <i class="fa-solid fa-motorcycle"></i>
+                        <span class="fw-bold small text-dark">Campus Drop-off Details</span>
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold">Building & Room Number <span class="text-danger">*</span></label>
+                        <input type="text" name="delivery_address" id="deliveryAddress" class="form-control form-control-sm" placeholder="e.g. Building B - Room 204 / Faculty Office">
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold">Contact Phone Number <span class="text-danger">*</span></label>
+                        <input type="text" name="contact_number" id="contactNumber" class="form-control form-control-sm" placeholder="e.g. 0917-123-4567">
+                    </div>
+
+                    <div class="mb-0">
+                        <label class="form-label small fw-semibold">Special Delivery Note (Optional)</label>
+                        <input type="text" name="delivery_notes" class="form-control form-control-sm" placeholder="e.g. Call upon arriving at ground floor">
+                    </div>
+                </div>
+
+                <!-- PAYMENT METHOD -->
+                <div class="mb-3">
                     <label class="form-label fw-semibold small">Payment Method</label>
                     <div class="form-check p-3 border rounded mb-2">
                         <input class="form-check-input" type="radio" name="payment_method" value="wallet" id="pay_wallet" checked>
@@ -89,9 +114,9 @@
                         </label>
                     </div>
                     <div class="form-check p-3 border rounded">
-                        <input class="form-check-input" type="radio" name="payment_method" value="cash_on_pickup" id="pay_cash">
+                        <input class="form-check-input" type="radio" name="payment_method" value="cash_on_delivery" id="pay_cash">
                         <label class="form-check-label" for="pay_cash">
-                            <i class="fa-solid fa-hand-holding-dollar text-success me-1"></i> Cash on Pickup / Counter
+                            <i class="fa-solid fa-hand-holding-dollar text-success me-1"></i> Cash on Delivery / Pickup
                         </label>
                     </div>
                 </div>
@@ -101,13 +126,32 @@
                     <span class="fs-4 fw-bold" style="color: var(--cmdi-orange);">₱{{ '%.2f'|format(total) }}</span>
                 </div>
 
-                <button type="submit" class="btn btn-cmdi-orange w-100 py-3 rounded-pill fw-bold shadow mt-3">
+                <button type="submit" class="btn btn-cmdi-orange w-100 py-3 rounded-pill fw-bold shadow mt-2">
                     <i class="fa-solid fa-check me-2"></i> Confirm & Place Order
                 </button>
             </form>
         </div>
     </div>
 </div>
+
+<script>
+function toggleDeliveryFields() {
+    const orderType = document.getElementById('orderTypeSelect').value;
+    const deliveryBox = document.getElementById('deliveryFields');
+    const addrInput = document.getElementById('deliveryAddress');
+    const phoneInput = document.getElementById('contactNumber');
+
+    if (orderType === 'delivery') {
+        deliveryBox.style.display = 'block';
+        addrInput.required = true;
+    } else {
+        deliveryBox.style.display = 'none';
+        addrInput.required = false;
+    }
+}
+// Run on initial load
+toggleDeliveryFields();
+</script>
 {% else %}
 <div class="text-center py-5">
     <i class="fa-solid fa-cart-shopping fa-3x text-muted mb-3"></i>
