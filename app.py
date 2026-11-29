@@ -46,7 +46,6 @@ MAIL_PASSWORD = os.environ.get('MAIL_PASSWORD', '').strip()
 def send_admin_email_async(subject, html_content):
     """Sends asynchronous order notification email to the admin"""
     def _send():
-        # Method 1: Resend HTTPS REST API (Port 443)
         if RESEND_API_KEY:
             try:
                 url = "https://api.resend.com/emails"
@@ -68,12 +67,11 @@ def send_admin_email_async(subject, html_content):
                     method='POST'
                 )
                 with urllib.request.urlopen(req, timeout=10) as resp:
-                    print(f"[EMAIL SUCCESS] Notification sent to {ADMIN_EMAIL} via Resend!")
+                    print(f"[EMAIL SUCCESS] Sent to {ADMIN_EMAIL} via Resend!")
                     return
             except Exception as e_resend:
                 print(f"[EMAIL RESEND ERROR]: {e_resend}")
 
-        # Method 2: Standard SMTP Fallback
         if MAIL_USERNAME and MAIL_PASSWORD:
             try:
                 msg = MIMEMultipart('alternative')
@@ -85,7 +83,7 @@ def send_admin_email_async(subject, html_content):
                     server.starttls()
                     server.login(MAIL_USERNAME, MAIL_PASSWORD.replace(' ', ''))
                     server.send_message(msg)
-                print(f"[EMAIL SUCCESS] Notification sent via SMTP!")
+                print(f"[EMAIL SUCCESS] Sent via SMTP!")
             except Exception as e_smtp:
                 print(f"[EMAIL SMTP ERROR]: {e_smtp}")
 
@@ -116,16 +114,16 @@ class Order(db.Model):
     __tablename__ = 'orders'
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
-    order_type = db.Column(db.String(20), nullable=False, default='takeout')  # takeout, dine-in, delivery
+    order_type = db.Column(db.String(20), nullable=False, default='takeout')
     total_amount = db.Column(db.Float, nullable=False)
     payment_method = db.Column(db.String(20), default='wallet')
     payment_status = db.Column(db.String(20), default='paid')
-    status = db.Column(db.String(20), default='pending')  # pending, preparing, out_for_delivery, completed, cancelled
+    status = db.Column(db.String(20), default='pending')
     
     # Campus Delivery Fields
-    delivery_address = db.Column(db.String(255), nullable=True)  # Building / Room / Office
-    contact_number = db.Column(db.String(50), nullable=True)    # Phone for delivery contact
-    delivery_notes = db.Column(db.String(255), nullable=True)    # Special instructions
+    delivery_address = db.Column(db.String(255), nullable=True)
+    contact_number = db.Column(db.String(50), nullable=True)
+    delivery_notes = db.Column(db.String(255), nullable=True)
     
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     user = db.relationship('User', backref=db.backref('orders', lazy=True))
@@ -135,7 +133,7 @@ class OrderItem(db.Model):
     __tablename__ = 'order_items'
     id = db.Column(db.Integer, primary_key=True)
     order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), nullable=False)
-    menu_item_id = db.Column(db.Integer, db.ForeignKey('menu_items.id'), nullable=False)
+    menu_item_id = db.Column(db.Integer, db.ForeignKey('menu_items.id'), nullable=True)
     quantity = db.Column(db.Integer, default=1)
     price = db.Column(db.Float, nullable=False)
     menu_item = db.relationship('MenuItem')
@@ -226,7 +224,7 @@ def menu():
     if not user:
         return redirect(url_for('login'))
     category = request.args.get('category')
-    query = MenuItem.query.filter_by(is_available=True)
+    query = MenuItem.query
     if category and category != 'All':
         query = query.filter_by(category=category)
     items = query.all()
@@ -243,7 +241,7 @@ def cart():
     total = 0.0
     for item_id, qty in cart_data.items():
         item = db.session.get(MenuItem, int(item_id))
-        if item:
+        if item and item.is_available:
             subtotal = item.price * qty
             total += subtotal
             cart_items.append({'item': item, 'quantity': qty, 'subtotal': subtotal})
@@ -251,6 +249,11 @@ def cart():
 
 @app.route('/cart/add/<int:item_id>', methods=['POST'])
 def add_to_cart(item_id):
+    item = db.session.get(MenuItem, item_id)
+    if not item or not item.is_available:
+        flash("Sorry, this item is currently not available.", "warning")
+        return redirect(url_for('menu'))
+
     cart_data = session.get('cart', {})
     str_id = str(item_id)
     try:
@@ -305,7 +308,6 @@ def checkout():
     order_type = request.form.get('order_type', 'takeout')
     payment_method = request.form.get('payment_method', 'wallet')
     
-    # Campus Delivery Fields
     delivery_address = request.form.get('delivery_address', '').strip()
     contact_number = request.form.get('contact_number', '').strip()
     delivery_notes = request.form.get('delivery_notes', '').strip()
@@ -353,7 +355,6 @@ def checkout():
     db.session.commit()
     session.pop('cart', None)
 
-    # Email notification with Delivery Info
     items_rows = "".join([
         f"<tr>"
         f"<td style='padding:10px;border-bottom:1px solid #eee;'>{item.name}</td>"
@@ -499,25 +500,39 @@ def update_order_status(order_id):
         flash(f"Order #{order.id} status updated to '{new_status.replace('_', ' ').title()}'.", "success")
     return redirect(url_for('admin_orders'))
 
+# --- ADMIN MENU: ADD DISH ---
 @app.route('/admin/menu', methods=['GET', 'POST'])
 def admin_menu():
     user = current_user()
     if not user or user.role != 'admin':
         return redirect(url_for('login'))
+        
     if request.method == 'POST':
-        name = request.form.get('name')
-        category = request.form.get('category')
+        name = request.form.get('name', '').strip()
+        category = request.form.get('category', 'Meals')
         price = float(request.form.get('price', 0))
-        description = request.form.get('description', '')
-        image_url = request.form.get('image_url', '')
-        item = MenuItem(name=name, category=category, price=price, description=description, image_url=image_url)
-        db.session.add(item)
-        db.session.commit()
-        flash("New menu item created successfully!", "success")
+        description = request.form.get('description', '').strip()
+        image_url = request.form.get('image_url', '').strip()
+        is_avail_str = request.form.get('is_available', '1')
+        is_available = True if is_avail_str == '1' else False
+
+        if not image_url:
+            image_url = "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80"
+
+        if name and price > 0:
+            item = MenuItem(name=name, category=category, price=price, description=description, image_url=image_url, is_available=is_available)
+            db.session.add(item)
+            db.session.commit()
+            flash(f"Successfully added '{name}' to the canteen menu!", "success")
+        else:
+            flash("Please provide a valid dish name and price.", "warning")
+            
         return redirect(url_for('admin_menu'))
-    items = MenuItem.query.all()
+
+    items = MenuItem.query.order_by(MenuItem.id.desc()).all()
     return render_template('admin_menu.html', items=items)
 
+# --- ADMIN MENU: DELETE DISH (DATABASE SAFE) ---
 @app.route('/admin/menu/delete/<int:item_id>', methods=['POST'])
 def admin_delete_menu(item_id):
     user = current_user()
@@ -525,9 +540,31 @@ def admin_delete_menu(item_id):
         return redirect(url_for('login'))
     item = db.session.get(MenuItem, item_id)
     if item:
-        db.session.delete(item)
+        dish_name = item.name
+        try:
+            OrderItem.query.filter_by(menu_item_id=item_id).update({'menu_item_id': None})
+            db.session.delete(item)
+            db.session.commit()
+            flash(f"'{dish_name}' has been deleted from the menu.", "success")
+        except Exception as e:
+            db.session.rollback()
+            item.is_available = False
+            db.session.commit()
+            flash(f"'{dish_name}' has been marked inactive.", "info")
+    return redirect(url_for('admin_menu'))
+
+# --- ADMIN MENU: TOGGLE AVAILABLE / NOT AVAILABLE ---
+@app.route('/admin/menu/toggle/<int:item_id>', methods=['POST'])
+def admin_toggle_menu(item_id):
+    user = current_user()
+    if not user or user.role != 'admin':
+        return redirect(url_for('login'))
+    item = db.session.get(MenuItem, item_id)
+    if item:
+        item.is_available = not item.is_available
         db.session.commit()
-        flash("Menu item removed.", "info")
+        status_text = "AVAILABLE" if item.is_available else "NOT AVAILABLE (Sold Out)"
+        flash(f"Status of '{item.name}' changed to {status_text}!", "info")
     return redirect(url_for('admin_menu'))
 
 @app.route('/admin/users')
@@ -555,7 +592,6 @@ def admin_update_balance(user_id):
 with app.app_context():
     db.create_all()
 
-    # Safe Auto-Migration for Campus Delivery Columns in Neon & SQLite
     try:
         with db.engine.connect() as conn:
             if 'postgresql' in str(db.engine.url):
