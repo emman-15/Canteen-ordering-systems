@@ -1,84 +1,120 @@
 {% extends 'base.html' %}
 
-{% block title %}Cart - CMDI Canteen{% endblock %}
+{% block title %}Shopping Cart - CMDI Canteen{% endblock %}
 
 {% block content %}
-<h2 class="fw-bold mb-4" style="color: var(--cmdi-blue);"><i class="fa-solid fa-cart-shopping me-2 text-warning"></i>Iyong Shopping Cart</h2>
+<h3 class="fw-bold mb-4" style="color: var(--cmdi-blue);"><i class="fa-solid fa-cart-shopping me-2 text-warning"></i>Your Order Tray</h3>
 
 {% if cart_items %}
 <div class="row g-4">
+    <!-- ITEMS LIST -->
     <div class="col-lg-8">
-        <div class="card card-custom p-4 shadow-sm mb-3">
-            <table class="table align-middle">
-                <thead>
-                    <tr class="text-muted small">
-                        <th>Pagkain</th>
-                        <th>Presyo</th>
-                        <th class="text-center">Dami</th>
-                        <th class="text-end">Subtotal</th>
-                        <th></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for ci in cart_items %}
-                    <tr>
-                        <td class="fw-bold" style="color: var(--cmdi-blue);">{{ ci.item.name }}</td>
-                        <td>₱{{ '%.2f'|format(ci.item.price) }}</td>
-                        <td class="text-center"><span class="badge bg-light text-dark border px-3 py-2">{{ ci.quantity }}</span></td>
-                        <td class="text-end fw-semibold">₱{{ '%.2f'|format(ci.subtotal) }}</td>
-                        <td class="text-end">
-                            <form method="POST" action="{{ url_for('remove_from_cart', item_id=ci.item.id) }}">
-                                <button type="submit" class="btn btn-sm btn-outline-danger border-0">
-                                    <i class="fa-solid fa-trash-can"></i>
-                                </button>
-                            </form>
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+        <div class="card card-custom p-4 shadow-sm">
+            <div class="table-responsive">
+                <table class="table align-middle">
+                    <thead>
+                        <tr class="text-muted small">
+                            <th>Dish</th>
+                            <th>Price</th>
+                            <th class="text-center">Quantity</th>
+                            <th class="text-end">Subtotal</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in cart_items %}
+                        <tr>
+                            <td>
+                                <div class="d-flex align-items-center gap-3">
+                                    <img src="{{ row.item.image_url }}" alt="{{ row.item.name }}" class="rounded" style="width: 55px; height: 55px; object-fit: cover;">
+                                    <div>
+                                        <h6 class="fw-bold mb-0" style="color: var(--cmdi-blue);">{{ row.item.name }}</h6>
+                                        <span class="badge bg-light text-muted border">{{ row.item.category }}</span>
+                                    </div>
+                                </div>
+                            </td>
+                            <td>₱{{ '%.2f'|format(row.item.price) }}</td>
+                            <td class="text-center">
+                                <!-- INCREASE / DECREASE QUANTITY CONTROLS -->
+                                <div class="d-inline-flex align-items-center gap-1 border rounded-pill p-1 bg-light">
+                                    <form method="POST" action="{{ url_for('update_cart_quantity', item_id=row.item.id, action='decrease') }}" class="d-inline">
+                                        <button type="submit" class="btn btn-sm btn-light rounded-circle fw-bold px-2 py-0 border-0">-</button>
+                                    </form>
+                                    <span class="fw-bold px-2">{{ row.quantity }}</span>
+                                    <form method="POST" action="{{ url_for('update_cart_quantity', item_id=row.item.id, action='increase') }}" class="d-inline">
+                                        <button type="submit" class="btn btn-sm btn-light rounded-circle fw-bold px-2 py-0 border-0">+</button>
+                                    </form>
+                                </div>
+                            </td>
+                            <td class="text-end fw-bold" style="color: var(--cmdi-orange);">₱{{ '%.2f'|format(row.subtotal) }}</td>
+                            <td class="text-end">
+                                <form method="POST" action="{{ url_for('remove_from_cart', item_id=row.item.id) }}">
+                                    <button type="submit" class="btn btn-sm text-danger border-0"><i class="fa-solid fa-trash-can"></i></button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="d-flex justify-content-between align-items-center mt-3 pt-3 border-top">
+                <a href="{{ url_for('menu') }}" class="btn btn-outline-secondary rounded-pill px-3">
+                    <i class="fa-solid fa-arrow-left me-1"></i> Add More Food
+                </a>
+            </div>
         </div>
     </div>
 
+    <!-- CHECKOUT SUMMARY -->
     <div class="col-lg-4">
         <div class="card card-custom p-4 shadow-sm">
-            <h5 class="fw-bold mb-3" style="color: var(--cmdi-blue);">Detalye ng Pag-order</h5>
+            <h5 class="fw-bold mb-3" style="color: var(--cmdi-blue);">Order Summary</h5>
             
             <form method="POST" action="{{ url_for('checkout') }}">
                 <div class="mb-3">
-                    <label class="form-label small fw-semibold">Order Type:</label>
+                    <label class="form-label fw-semibold small">Dining Option</label>
                     <select name="order_type" class="form-select">
-                        <option value="takeout">Takeout (Iuuwi / Balot)</option>
-                        <option value="dine-in">Dine-in (Kain sa Canteen)</option>
+                        <option value="takeout">🥡 Takeout (Pickup at counter)</option>
+                        <option value="dine-in">🍽️ Dine-in (Eat at Canteen)</option>
                     </select>
                 </div>
 
-                <div class="mb-3">
-                    <label class="form-label small fw-semibold">Paraan ng Pagbayad:</label>
-                    <select name="payment_method" class="form-select">
-                        <option value="wallet">CMDI Wallet (Bawas sa balance)</option>
-                        <option value="cash_on_pickup">Cash on Pickup (Bayad sa counter)</option>
-                    </select>
+                <div class="mb-4">
+                    <label class="form-label fw-semibold small">Payment Method</label>
+                    <div class="form-check p-3 border rounded mb-2">
+                        <input class="form-check-input" type="radio" name="payment_method" value="wallet" id="pay_wallet" checked>
+                        <label class="form-check-label d-flex justify-content-between w-100" for="pay_wallet">
+                            <span><i class="fa-solid fa-wallet text-warning me-1"></i> In-App Wallet</span>
+                            <span class="badge bg-light text-dark border">₱{{ '%.2f'|format(current_user.wallet_balance) }}</span>
+                        </label>
+                    </div>
+                    <div class="form-check p-3 border rounded">
+                        <input class="form-check-input" type="radio" name="payment_method" value="cash_on_pickup" id="pay_cash">
+                        <label class="form-check-label" for="pay_cash">
+                            <i class="fa-solid fa-hand-holding-dollar text-success me-1"></i> Cash on Pickup / Counter
+                        </label>
+                    </div>
                 </div>
 
-                <div class="d-flex justify-content-between align-items-center border-top border-bottom py-3 my-3">
-                    <span class="fs-5 fw-bold">Kabuuang Halaga:</span>
+                <div class="d-flex justify-content-between mb-2">
+                    <span class="text-muted">Total Amount:</span>
                     <span class="fs-4 fw-bold" style="color: var(--cmdi-orange);">₱{{ '%.2f'|format(total) }}</span>
                 </div>
 
-                <button type="submit" class="btn btn-cmdi-orange w-100 py-3 rounded-pill fw-bold shadow">
-                    <i class="fa-solid fa-check me-2"></i> I-Confirm at Umorder
+                <button type="submit" class="btn btn-cmdi-orange w-100 py-3 rounded-pill fw-bold shadow mt-3">
+                    <i class="fa-solid fa-check me-2"></i> Confirm & Place Order
                 </button>
             </form>
         </div>
     </div>
 </div>
 {% else %}
-<div class="text-center py-5 card card-custom p-5">
-    <i class="fa-solid fa-cart-arrow-down fa-3x text-muted mb-3"></i>
-    <h4 class="text-muted mb-3">Walang laman ang iyong shopping cart.</h4>
-    <a href="{{ url_for('menu') }}" class="btn btn-cmdi-orange px-4 py-2 rounded-pill d-inline-block">
-        Tingnan ang Menu
+<div class="text-center py-5">
+    <i class="fa-solid fa-cart-shopping fa-3x text-muted mb-3"></i>
+    <h4 class="text-muted">Your order tray is currently empty.</h4>
+    <p class="text-muted">Explore our delicious meals and add your favorites to get started!</p>
+    <a href="{{ url_for('menu') }}" class="btn btn-cmdi-orange rounded-pill px-4 mt-2">
+        <i class="fa-solid fa-bowl-food me-1"></i> Browse Food Menu
     </a>
 </div>
 {% endif %}
