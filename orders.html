@@ -18,16 +18,29 @@
                     <span class="badge rounded-pill px-3 py-2 text-uppercase fw-semibold
                         {% if order.status == 'pending' %}bg-warning text-dark
                         {% elif order.status == 'preparing' %}bg-info text-dark
-                        {% elif order.status == 'ready' %}bg-primary text-white
+                        {% elif order.status == 'out_for_delivery' %}bg-primary text-white
                         {% elif order.status == 'completed' %}bg-success text-white
                         {% else %}bg-secondary text-white{% endif %}">
-                        {{ order.status }}
+                        {{ order.status.replace('_', ' ') }}
                     </span>
-                    <span class="badge bg-light text-dark border px-3 py-2 text-uppercase">
+                    <span class="badge {% if order.order_type == 'delivery' %}bg-warning text-dark{% else %}bg-light text-dark border{% endif %} px-3 py-2 text-uppercase">
+                        {% if order.order_type == 'delivery' %}<i class="fa-solid fa-motorcycle me-1"></i>{% endif %}
                         {{ order.order_type }}
                     </span>
                 </div>
             </div>
+
+            <!-- DELIVERY DESTINATION ALERT (Kung Delivery) -->
+            {% if order.order_type == 'delivery' and order.delivery_address %}
+            <div class="alert alert-light border border-warning d-flex align-items-center gap-3 py-2 px-3 mb-3">
+                <i class="fa-solid fa-location-dot text-warning fs-4"></i>
+                <div class="small">
+                    <strong>Delivery Location:</strong> {{ order.delivery_address }}
+                    {% if order.contact_number %}| <strong>Phone:</strong> {{ order.contact_number }}{% endif %}
+                    {% if order.delivery_notes %}<br><em>Note: "{{ order.delivery_notes }}"</em>{% endif %}
+                </div>
+            </div>
+            {% endif %}
 
             <div class="table-responsive">
                 <table class="table table-sm">
