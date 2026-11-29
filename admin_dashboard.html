@@ -61,17 +61,17 @@
                 {% for order in recent_orders %}
                 <tr>
                     <td class="fw-bold">#{{ order.id }}</td>
-                    <td>{{ order.user.name or order.user.username }}</td>
+                    <td>{{ (order.user.name or order.user.username) if order.user else 'Customer' }}</td>
                     <td><span class="badge bg-light text-dark border text-uppercase">{{ order.order_type }}</span></td>
                     <td class="fw-bold" style="color: var(--cmdi-orange);">₱{{ '%.2f'|format(order.total_amount) }}</td>
                     <td>
                         <span class="badge rounded-pill text-uppercase px-2 py-1
                             {% if order.status == 'pending' %}bg-warning text-dark
                             {% elif order.status == 'preparing' %}bg-info text-dark
-                            {% elif order.status == 'ready' %}bg-primary text-white
+                            {% elif order.status == 'out_for_delivery' %}bg-primary text-white
                             {% elif order.status == 'completed' %}bg-success text-white
                             {% else %}bg-secondary text-white{% endif %}">
-                            {{ order.status }}
+                            {{ order.status.replace('_', ' ') }}
                         </span>
                     </td>
                     <td class="small text-muted">{{ order.created_at.strftime('%b %d, %I:%M %p') }}</td>
