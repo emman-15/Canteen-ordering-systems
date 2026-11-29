@@ -1,12 +1,12 @@
 {% extends 'base.html' %}
 
-{% block title %}Menu - CMDI Canteen{% endblock %}
+{% block title %}Food Menu - CMDI Canteen{% endblock %}
 
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 pb-2 border-bottom">
     <div>
-        <h2 class="fw-bold mb-1" style="color: var(--cmdi-blue);"><i class="fa-solid fa-bowl-food me-2 text-warning"></i>CMDI Canteen Menu</h2>
-        <p class="text-muted mb-0">Sariwang luto at abot-kayang pagkain para sa mga mag-aaral at empleyado.</p>
+        <h2 class="fw-bold mb-1" style="color: var(--cmdi-blue);"><i class="fa-solid fa-bowl-food me-2 text-warning"></i>Canteen Food Menu</h2>
+        <p class="text-muted mb-0">Freshly prepared, healthy, and affordable meals for students and staff.</p>
     </div>
 </div>
 
@@ -44,7 +44,7 @@
                         <h5 class="fw-bold mb-0 text-truncate" style="color: var(--cmdi-blue);" title="{{ item.name }}">{{ item.name }}</h5>
                     </div>
                     <p class="text-muted small mb-2" style="min-height: 38px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">
-                        {{ item.description or 'Masarap at sariwa araw-araw.' }}
+                        {{ item.description or 'Freshly prepared daily with the finest ingredients.' }}
                     </p>
                     <div class="d-flex justify-content-between align-items-center">
                         <span class="fw-bold fs-5" style="color: var(--cmdi-orange);">₱{{ '%.2f'|format(item.price) }}</span>
@@ -52,11 +52,19 @@
                 </div>
             </div>
 
+            <!-- QUANTITY SELECTOR (+) / (-) AND ADD TO CART -->
             <div class="p-3 pt-0">
                 <form method="POST" action="{{ url_for('add_to_cart', item_id=item.id) }}">
-                    <button type="submit" class="btn btn-cmdi-orange w-100 rounded-pill fw-semibold shadow-sm">
-                        <i class="fa-solid fa-cart-plus me-1"></i> Add to Cart
-                    </button>
+                    <div class="d-flex align-items-center gap-2">
+                        <div class="input-group input-group-sm" style="width: 105px;">
+                            <button class="btn btn-outline-secondary" type="button" onclick="modifyQty(this, -1)">-</button>
+                            <input type="number" name="quantity" class="form-control text-center fw-bold px-1" value="1" min="1" max="99">
+                            <button class="btn btn-outline-secondary" type="button" onclick="modifyQty(this, 1)">+</button>
+                        </div>
+                        <button type="submit" class="btn btn-cmdi-orange btn-sm flex-grow-1 rounded-pill fw-semibold shadow-sm py-2">
+                            <i class="fa-solid fa-cart-plus me-1"></i> Add
+                        </button>
+                    </div>
                 </form>
             </div>
         </div>
@@ -64,8 +72,19 @@
     {% else %}
     <div class="col-12 text-center py-5">
         <i class="fa-solid fa-utensils fa-3x text-muted mb-3"></i>
-        <h5 class="text-muted">Walang pagkaing nakita sa kategoryang ito.</h5>
+        <h5 class="text-muted">No dishes found in this category.</h5>
     </div>
     {% endfor %}
 </div>
+
+<script>
+function modifyQty(btn, delta) {
+    const input = btn.closest('.input-group').querySelector('input[name="quantity"]');
+    let val = parseInt(input.value) || 1;
+    val += delta;
+    if (val < 1) val = 1;
+    if (val > 99) val = 99;
+    input.value = val;
+}
+</script>
 {% endblock %}
