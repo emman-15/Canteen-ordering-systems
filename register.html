@@ -8,8 +8,8 @@
       <div class="card-body p-4 p-md-5">
         <div class="text-center mb-4">
           <div class="display-5 mb-2">🎉</div>
-          <h3 class="fw-bold">Create Student Account</h3>
-          <p class="text-muted small">Register to get a free ₱100 welcome balance!</p>
+          <h3 class="fw-bold">Create Account</h3>
+          <p class="text-muted small">CARD-MRI Development Institute, Inc. (Bay, Laguna)</p>
         </div>
 
         <form method="POST" action="{{ url_for('register') }}">
@@ -41,7 +41,8 @@
             <label class="form-label fw-semibold">Password</label>
             <div class="input-group">
               <span class="input-group-text bg-white"><i class="bi bi-lock"></i></span>
-              <input type="password" name="password" class="form-control" placeholder="Create a secure password" required minlength="4">
+              <input type="password" name="password" class="form-control"
+                     placeholder="Create a secure password" required minlength="4">
             </div>
           </div>
 
@@ -50,7 +51,8 @@
           </button>
 
           <div class="text-center small text-muted">
-            Already registered? <a href="{{ url_for('login') }}" class="text-success fw-bold text-decoration-none">Sign In Here</a>
+            Already registered?
+            <a href="{{ url_for('login') }}" class="text-success fw-bold text-decoration-none">Sign In Here</a>
           </div>
         </form>
       </div>
