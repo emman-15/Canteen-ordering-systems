@@ -3,6 +3,7 @@ import re
 from datetime import datetime
 from functools import wraps
 
+import jinja2
 from dotenv import load_dotenv
 from flask import (
     Flask,
@@ -11,6 +12,7 @@ from flask import (
     redirect,
     render_template,
     request,
+    send_from_directory,
     session,
     url_for,
 )
@@ -21,7 +23,19 @@ load_dotenv()
 
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 
-app = Flask(__name__)
+app = Flask(
+    __name__,
+    template_folder='templates' if os.path.isdir(os.path.join(BASE_DIR, 'templates')) else '.',
+    static_folder='static' if os.path.isdir(os.path.join(BASE_DIR, 'static')) else '.'
+)
+
+loaders = []
+templates_path = os.path.join(BASE_DIR, 'templates')
+if os.path.isdir(templates_path):
+    loaders.append(jinja2.FileSystemLoader(templates_path))
+loaders.append(jinja2.FileSystemLoader(BASE_DIR))
+app.jinja_loader = jinja2.ChoiceLoader(loaders)
+
 app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'canteen-super-secret-key-change-in-production')
 
 raw_db_url = os.environ.get('DATABASE_URL', '').strip()
@@ -48,13 +62,13 @@ app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
 db = SQLAlchemy(app)
 
 
-class User(db.Model):
-    __tablename__ = 'user'
-    id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(120), nullable=False)
-    email = db.Column(db.String(120), unique=True, nullable=False)
-    password_hash = db.Column(db.String(256), nullable=False)
-    role = db.Column(db.String(20), nullable=False, default='user')
+@app.route('/style.css')
+@app.route('/static/style.css')
+def serve_css():
+    static_css = os.path.join(BASE_DIR, 'static', 'style.css')
+    if os.path.exists(static_css):
+        return send_from_directory(os.path.join(BASE_DIR, 'static'), 'style.css')
+    return send_from_directory(BASE_DIR, 'style.css')
     wallet_balance = db.Column(db.Float, nullable=False, default=0.0)
     phone = db.Column(db.String(50), nullable=True, default='')
     created_at = db.Column(db.String(50), nullable=False, default=lambda: datetime.utcnow().isoformat())
