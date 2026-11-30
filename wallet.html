@@ -1,19 +1,20 @@
 {% extends 'base.html' %}
 {% block title %}Cashless Wallet - Canteen Hub{% endblock %}
+
 {% block content %}
 <div class="row mb-4">
   <div class="col-12">
     <h2 class="fw-bold mb-1">💳 Cashless Student Wallet</h2>
-    <p class="text-muted">Load your wallet by sending payment via GCash/Maya, then submit the reference number here for admin verification.</p>
+    <p class="text-muted">Top up your balance instantly using GCash, Maya, or cards for lightning-fast 1-click food checkout.</p>
   </div>
 </div>
+
 <div class="row g-4 justify-content-center">
-  <!-- Balance Display Card -->
   <div class="col-lg-5">
     <div class="wallet-card mb-4 position-relative overflow-hidden">
       <div class="d-flex justify-content-between align-items-center mb-4">
         <div>
-          <span class="text-white-50 text-uppercase small letter-spacing">Canteen Pay Card</span>
+          <span class="text-white-50 text-uppercase small">Canteen Pay Card</span>
           <h5 class="fw-bold mb-0 text-white">{{ current_user.name }}</h5>
         </div>
         <i class="bi bi-wifi fs-2 text-white-50"></i>
@@ -27,32 +28,29 @@
         <span class="badge bg-white text-success fw-bold px-2 py-1">ACTIVE</span>
       </div>
     </div>
-    <!-- How it works -->
+
     <div class="card border-0 bg-light p-3 rounded-3 shadow-sm">
       <div class="d-flex gap-3 align-items-start">
         <i class="bi bi-shield-check text-success fs-3"></i>
         <div>
-          <h6 class="fw-bold mb-1">How Top-Up Works</h6>
-          <ol class="small text-muted mb-0 ps-3">
-            <li>Send your payment via <strong>GCash / Maya</strong> to the canteen's registered number.</li>
-            <li>Enter the <strong>reference number</strong> from your transaction receipt.</li>
-            <li>Wait for <strong>admin to verify</strong> your payment — your balance is credited once approved.</li>
-          </ol>
+          <h6 class="fw-bold mb-1">Instant Cashless Payments</h6>
+          <p class="small text-muted mb-0">
+            Use your wallet balance to pre-order food ahead of rush hour. If you cancel a pending order, funds are instantly refunded back to your wallet.
+          </p>
         </div>
       </div>
     </div>
   </div>
-  <!-- Top-Up Request Form -->
+
   <div class="col-lg-6">
     <div class="card shadow-sm border-0">
       <div class="card-header bg-white py-3">
-        <h5 class="mb-0 fw-bold"><i class="bi bi-plus-circle text-success me-2"></i>Submit Top-Up Request</h5>
+        <h5 class="mb-0 fw-bold"><i class="bi bi-plus-circle text-success me-2"></i>Reload Funds</h5>
       </div>
       <div class="card-body p-4">
         <form method="POST" action="{{ url_for('wallet') }}">
-          <!-- Payment Method -->
           <div class="mb-3">
-            <label class="form-label fw-bold">Select Payment Source</label>
+            <label class="form-label fw-bold">Select Reload Source</label>
             <div class="row g-2">
               <div class="col-4">
                 <input type="radio" class="btn-check" name="provider" id="provGcash" value="GCash" checked>
@@ -69,15 +67,15 @@
                 </label>
               </div>
               <div class="col-4">
-                <input type="radio" class="btn-check" name="provider" id="provBank" value="Bank Transfer">
-                <label class="btn btn-outline-secondary w-100 py-2 d-flex flex-column align-items-center" for="provBank">
+                <input type="radio" class="btn-check" name="provider" id="provCard" value="Card">
+                <label class="btn btn-outline-secondary w-100 py-2 d-flex flex-column align-items-center" for="provCard">
                   <i class="bi bi-bank fs-4 mb-1"></i>
-                  <span class="small fw-bold">Bank</span>
+                  <span class="small fw-bold">Bank / Card</span>
                 </label>
               </div>
             </div>
           </div>
-          <!-- Preset Amount Chips -->
+
           <div class="mb-3">
             <label class="form-label fw-bold">Quick Amounts</label>
             <div class="d-flex flex-wrap gap-2">
@@ -88,97 +86,26 @@
               <button type="button" class="btn btn-outline-success btn-sm px-3 rounded-pill fw-bold" onclick="setAmount(1000)">+₱1,000</button>
             </div>
           </div>
-          <!-- Custom Amount Input -->
-          <div class="mb-3">
-            <label class="form-label fw-bold">Amount Sent (₱)</label>
+
+          <div class="mb-4">
+            <label class="form-label fw-bold">Top-Up Amount (₱)</label>
             <div class="input-group input-group-lg">
               <span class="input-group-text bg-white fw-bold">₱</span>
-              <input type="number" step="0.01" min="1" max="10000" name="amount" id="amountInput"
-                     class="form-control" placeholder="0.00" required value="100.00">
+              <input type="number" step="0.01" min="1" max="10000" name="amount" id="amountInput" class="form-control" placeholder="0.00" required value="100.00">
             </div>
+            <div class="form-text small">Enter amount from ₱1.00 to ₱10,000.00.</div>
           </div>
-          <!-- Payment Reference Number -->
-          <div class="mb-4">
-            <label class="form-label fw-bold">
-              <i class="bi bi-receipt me-1 text-primary"></i>Payment Reference Number
-              <span class="text-danger">*</span>
-            </label>
-            <input type="text" name="reference_number" class="form-control form-control-lg"
-                   placeholder="e.g. GCash: 1234567890" required maxlength="120"
-                   id="referenceInput">
-            <div class="form-text small text-muted">
-              <i class="bi bi-info-circle me-1"></i>
-              Enter the reference/transaction number from your GCash, Maya, or bank receipt.
-              The admin will verify this before crediting your balance.
-            </div>
-          </div>
-          <button type="submit" class="btn btn-primary btn-lg w-100 py-3 fw-bold shadow-sm">
-            <i class="bi bi-send me-2"></i>Submit Top-Up Request for Verification
+
+          <button type="submit" class="btn btn-success btn-lg w-100 py-3 fw-bold shadow-sm">
+            <i class="bi bi-lightning-charge-fill me-1"></i> Load Funds Now
           </button>
         </form>
       </div>
     </div>
   </div>
 </div>
-<!-- Top-Up Request History -->
-{% if topup_history %}
-<div class="row mt-4">
-  <div class="col-12">
-    <div class="card shadow-sm border-0">
-      <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
-        <h5 class="mb-0 fw-bold"><i class="bi bi-clock-history text-primary me-2"></i>My Top-Up Request History</h5>
-      </div>
-      <div class="card-body p-0">
-        <div class="table-responsive">
-          <table class="table table-hover align-middle mb-0">
-            <thead class="table-light">
-              <tr>
-                <th class="ps-3">Date</th>
-                <th>Provider</th>
-                <th>Reference No.</th>
-                <th>Amount</th>
-                <th>Status</th>
-                <th class="pe-3">Admin Note</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for req in topup_history %}
-              <tr>
-                <td class="ps-3 small text-muted">{{ req.created_at[:16].replace('T', ' ') }}</td>
-                <td>
-                  <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2">
-                    {{ req.provider }}
-                  </span>
-                </td>
-                <td class="fw-semibold font-monospace">{{ req.reference_number }}</td>
-                <td class="fw-bold text-success">₱{{ '%.2f'|format(req.amount) }}</td>
-                <td>
-                  {% if req.status == 'pending' %}
-                    <span class="badge bg-warning-subtle text-warning border border-warning-subtle px-2 py-1">
-                      <i class="bi bi-hourglass-split me-1"></i>Pending
-                    </span>
-                  {% elif req.status == 'approved' %}
-                    <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
-                      <i class="bi bi-check-circle me-1"></i>Approved
-                    </span>
-                  {% else %}
-                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1">
-                      <i class="bi bi-x-circle me-1"></i>Rejected
-                    </span>
-                  {% endif %}
-                </td>
-                <td class="pe-3 small text-muted">{{ req.admin_note or '—' }}</td>
-              </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  </div>
-</div>
-{% endif %}
 {% endblock %}
+
 {% block scripts %}
 <script>
 function setAmount(val) {
