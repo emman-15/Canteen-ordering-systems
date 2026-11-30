@@ -1,46 +1,130 @@
 {% extends 'base.html' %}
-
-{% block title %}Student Accounts - CMDI Canteen{% endblock %}
-
+{% block title %}Students &amp; Wallets - Canteen Hub Admin{% endblock %}
+{% block title %}Students & Wallets - Canteen Hub Admin{% endblock %}
 {% block content %}
-<h3 class="fw-bold mb-4" style="color: var(--cmdi-blue);"><i class="fa-solid fa-users me-2 text-warning"></i>Student Accounts & Wallets</h3>
-
-<div class="card card-custom p-4 shadow-sm">
-    <div class="table-responsive">
-        <table class="table align-middle">
-            <thead class="text-muted small">
-                <tr>
-                    <th>User ID</th>
-                    <th>Name</th>
-                    <th>Username</th>
-                    <th>Role</th>
-                    <th>Current Balance</th>
-                    <th>Manual Balance Adjustment</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for u in users %}
-                <tr>
-                    <td>#{{ u.id }}</td>
-                    <td class="fw-semibold">{{ u.name or '-' }}</td>
-                    <td><code>{{ u.username }}</code></td>
-                    <td>
-                        <span class="badge {% if u.role == 'admin' %}bg-dark{% else %}bg-primary{% endif %} text-uppercase">
-                            {{ u.role }}
-                        </span>
-                    </td>
-                    <td class="fw-bold fs-6" style="color: var(--cmdi-orange);">₱{{ '%.2f'|format(u.wallet_balance) }}</td>
-                    <td>
-                        <!-- FORM TO MANUALLY ADJUST WALLET BALANCE -->
-                        <form method="POST" action="{{ url_for('admin_update_balance', user_id=u.id) }}" class="d-flex gap-2" style="max-width: 250px;">
-                            <input type="number" step="any" name="balance" class="form-control form-control-sm" value="{{ '%.2f'|format(u.wallet_balance) }}" required>
-                            <button type="submit" class="btn btn-sm btn-cmdi-orange text-nowrap">Save</button>
-                        </form>
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
+<div class="row align-items-center mb-4">
+  <div class="col-md-8">
+    <h2 class="fw-bold mb-1">👥 Student Accounts &amp; Wallets</h2>
+    <p class="text-muted mb-0">View registered students, their contact information, and manage their cashless wallet balances.</p>
+    <h2 class="fw-bold mb-1">👥 Student Accounts & Wallets</h2>
+    <p class="text-muted mb-0">View registered students, manage wallet balances, and approve top-up requests.</p>
+  </div>
+  <div class="col-md-4 text-md-end mt-2 mt-md-0">
+    <span class="badge bg-secondary-subtle text-secondary border px-3 py-2">
+      Total Registered: {{ users|length }} Student(s)
+    </span>
+  </div>
 </div>
+<!-- ============================================================
+     PENDING TOP-UP REQUESTS (admin approval required)
+     ============================================================ -->
+{% if pending_topups %}
+<div class="card shadow-sm border-0 border-start border-4 border-warning mb-4">
+  <div class="card-header bg-warning-subtle py-3 d-flex justify-content-between align-items-center">
+    <h5 class="mb-0 fw-bold text-warning-emphasis">
+      <i class="bi bi-hourglass-split me-2"></i>
+      Pending Top-Up Requests
+      <span class="badge bg-warning text-dark ms-2">{{ pending_topups|length }}</span>
+    </h5>
+    <small class="text-muted">Verify payment receipt before approving</small>
+  </div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead class="table-light">
+          <tr>
+            <th class="ps-3">Req #</th>
+            <th>Student Name</th>
+            <th>Provider</th>
+            <th>Reference Number</th>
+            <th>Amount</th>
+            <th>Requested At</th>
+            <th class="pe-3 text-end" style="width: 260px;">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for req in pending_topups %}
+          <tr class="table-warning-subtle">
+            <td class="ps-3 fw-bold text-muted">#{{ req.id }}</td>
+            <td>
+              <div class="fw-semibold">{{ req.user.name }}</div>
+              <div class="small text-muted">{{ req.user.email }}</div>
+            </td>
+            <td>
+              <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2">
+                {{ req.provider }}
+              </span>
+            </td>
+            <td>
+              <code class="fs-6 text-dark bg-light px-2 py-1 rounded">{{ req.reference_number }}</code>
+            </td>
+            <td class="fw-bold text-success fs-6">₱{{ '%.2f'|format(req.amount) }}</td>
+            <td class="small text-muted">{{ req.created_at[:16].replace('T', ' ') }}</td>
+            <td class="pe-3 text-end">
+              <div class="d-flex gap-2 justify-content-end">
+                <!-- APPROVE -->
+                <form method="POST" action="{{ url_for('admin_topup_approve', request_id=req.id) }}"
+                      onsubmit="return confirm('Approve ₱{{ '%.2f'|format(req.amount) }} top-up for {{ req.user.name }}?\n\nReference: {{ req.reference_number }}\n\nMake sure you have verified the payment receipt before approving.');">
+                  <button type="submit" class="btn btn-sm btn-success fw-semibold">
+                    <i class="bi bi-check-lg me-1"></i>Approve
+                  </button>
+                </form>
+                <!-- REJECT with note -->
+                <form method="POST" action="{{ url_for('admin_topup_reject', request_id=req.id) }}"
+                      onsubmit="return confirmReject(this, '{{ req.user.name }}', '{{ req.amount }}');">
+                  <input type="hidden" name="admin_note" id="note_{{ req.id }}" value="">
+                  <button type="submit" class="btn btn-sm btn-outline-danger fw-semibold"
+                          onclick="document.getElementById('note_{{ req.id }}').value = prompt('Reason for rejection (optional):') || 'Invalid or unverified payment reference.';">
+                    <i class="bi bi-x-lg me-1"></i>Reject
+                  </button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="alert alert-success border-0 shadow-sm mb-4 d-flex align-items-center gap-3">
+  <i class="bi bi-check-circle-fill fs-4 text-success"></i>
+  <div>
+    <strong>No Pending Top-Up Requests</strong>
+    <div class="small text-muted">All top-up requests have been processed.</div>
+  </div>
+</div>
+{% endif %}
+<!-- ============================================================
+     STUDENT ACCOUNTS TABLE
+     ============================================================ -->
+<div class="card shadow-sm border-0">
+  <div class="card-header bg-white py-3">
+    <h5 class="mb-0 fw-bold"><i class="bi bi-people me-2"></i>All Student Accounts</h5>
+  </div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead class="table-light">
+          <tr>
+            <th class="ps-3">ID</th>
+            <th>Student Name</th>
+            <th>Email</th>
+            <th>Phone</th>
+            <th>Current Balance</th>
+            <th>Registered</th>
+            <th class="pe-3 text-end" style="width: 250px;">Top-Up Balance</th>
+            <th class="pe-3 text-end" style="width: 250px;">Manual Credit</th>
+          </tr>
+        </thead>
+        <tbody>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+function confirmReject(form, name, amount) {
+  return confirm(`Reject top-up request of ₱${parseFloat(amount).toFixed(2)} for ${name}?\n\nNo balance will be added. The student will see this as rejected.`);
+}
+</script>
 {% endblock %}
