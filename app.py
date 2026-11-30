@@ -3,7 +3,6 @@ import re
 from datetime import datetime
 from functools import wraps
 
-import jinja2
 from dotenv import load_dotenv
 from flask import (
     Flask,
@@ -12,7 +11,6 @@ from flask import (
     redirect,
     render_template,
     request,
-    send_from_directory,
     session,
     url_for,
 )
@@ -23,20 +21,8 @@ load_dotenv()
 
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 
-app = Flask(
-    __name__,
-    template_folder='templates' if os.path.isdir(os.path.join(BASE_DIR, 'templates')) else '.',
-    static_folder='static' if os.path.isdir(os.path.join(BASE_DIR, 'static')) else '.'
-)
-
-loaders = []
-templates_path = os.path.join(BASE_DIR, 'templates')
-if os.path.isdir(templates_path):
-    loaders.append(jinja2.FileSystemLoader(templates_path))
-loaders.append(jinja2.FileSystemLoader(BASE_DIR))
-app.jinja_loader = jinja2.ChoiceLoader(loaders)
-
-app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'canteen-super-secret-key-prod-2026')
+app = Flask(__name__)
+app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'canteen-super-secret-key-change-in-production')
 
 raw_db_url = os.environ.get('DATABASE_URL', '').strip()
 
@@ -62,22 +48,8 @@ app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
 db = SQLAlchemy(app)
 
 
-@app.route('/style.css')
-@app.route('/static/style.css')
-def serve_css():
-    static_css = os.path.join(BASE_DIR, 'static', 'style.css')
-    if os.path.exists(static_css):
-        return send_from_directory(os.path.join(BASE_DIR, 'static'), 'style.css')
-    return send_from_directory(BASE_DIR, 'style.css')
-
-
-# ---------------------------------------------------------------------------
-# DATABASE MODELS
-# ---------------------------------------------------------------------------
-
 class User(db.Model):
     __tablename__ = 'user'
-
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(120), nullable=False)
     email = db.Column(db.String(120), unique=True, nullable=False)
@@ -86,14 +58,12 @@ class User(db.Model):
     wallet_balance = db.Column(db.Float, nullable=False, default=0.0)
     phone = db.Column(db.String(50), nullable=True, default='')
     created_at = db.Column(db.String(50), nullable=False, default=lambda: datetime.utcnow().isoformat())
-
     orders = db.relationship('Order', backref='user', lazy=True, cascade='all, delete-orphan')
     reservations = db.relationship('Reservation', backref='user', lazy=True, cascade='all, delete-orphan')
 
 
 class MenuItem(db.Model):
     __tablename__ = 'menu_item'
-
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(120), nullable=False)
     description = db.Column(db.Text, default='')
@@ -106,7 +76,6 @@ class MenuItem(db.Model):
 
 class Reservation(db.Model):
     __tablename__ = 'reservation'
-
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
     customer_name = db.Column(db.String(120), nullable=False)
@@ -119,13 +88,11 @@ class Reservation(db.Model):
     special_notes = db.Column(db.Text, default='')
     status = db.Column(db.String(30), default='pending')
     created_at = db.Column(db.String(50), default=lambda: datetime.utcnow().isoformat())
-
     orders = db.relationship('Order', backref='reservation', lazy=True)
 
 
 class Order(db.Model):
     __tablename__ = 'order'
-
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
     reservation_id = db.Column(db.Integer, db.ForeignKey('reservation.id'), nullable=True)
@@ -137,13 +104,11 @@ class Order(db.Model):
     pickup_time = db.Column(db.String(60), default='ASAP')
     special_instructions = db.Column(db.Text, default='')
     created_at = db.Column(db.String(50), default=lambda: datetime.utcnow().isoformat())
-
     items = db.relationship('OrderItem', backref='order', lazy=True, cascade='all, delete-orphan')
 
 
 class OrderItem(db.Model):
     __tablename__ = 'order_item'
-
     id = db.Column(db.Integer, primary_key=True)
     order_id = db.Column(db.Integer, db.ForeignKey('order.id'), nullable=False)
     menu_item_id = db.Column(db.Integer, db.ForeignKey('menu_item.id'), nullable=True)
@@ -152,57 +117,29 @@ class OrderItem(db.Model):
     qty = db.Column(db.Integer, nullable=False, default=1)
 
 
-class TopUpRequest(db.Model):
-    __tablename__ = 'top_up_request'
-
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
-    amount = db.Column(db.Float, nullable=False)
-    provider = db.Column(db.String(50), nullable=False, default='GCash')
-    reference_number = db.Column(db.String(120), nullable=False, default='')
-    status = db.Column(db.String(20), nullable=False, default='pending')
-    admin_note = db.Column(db.Text, default='')
-    created_at = db.Column(db.String(50), nullable=False, default=lambda: datetime.utcnow().isoformat())
-    processed_at = db.Column(db.String(50), nullable=True)
-
-    user = db.relationship('User', backref=db.backref('top_up_requests', lazy=True))
-
-
-# ---------------------------------------------------------------------------
-# INITIALIZATION & SEEDING
-# ---------------------------------------------------------------------------
-
 def init_db():
     db.create_all()
 
     admin = User.query.filter_by(email='admin@canteen.com').first()
     if not admin:
-        admin = User(
-            name='Canteen Admin',
-            email='admin@canteen.com',
+        db.session.add(User(
+            name='Canteen Admin', email='admin@canteen.com',
             password_hash=generate_password_hash('admin123'),
-            role='admin',
-            wallet_balance=0.0,
-            phone='0917-111-2222',
+            role='admin', wallet_balance=0.0, phone='0917-111-2222',
             created_at=datetime.utcnow().isoformat()
-        )
-        db.session.add(admin)
+        ))
 
     student = User.query.filter_by(email='student@canteen.com').first()
     if not student:
-        student = User(
-            name='Demo Student',
-            email='student@canteen.com',
+        db.session.add(User(
+            name='Demo Student', email='student@canteen.com',
             password_hash=generate_password_hash('student123'),
-            role='user',
-            wallet_balance=500.0,
-            phone='0928-333-4444',
+            role='user', wallet_balance=500.0, phone='0928-333-4444',
             created_at=datetime.utcnow().isoformat()
-        )
-        db.session.add(student)
+        ))
 
     if MenuItem.query.count() == 0:
-        sample_items = [
+        items = [
             ('Chicken Adobo Rice Bowl', 'Savory tender chicken braised in garlic, soy sauce, vinegar, with hot steamed rice.', 65.0, 'Meals', '🍗', '15 mins'),
             ('Sizzling Pork Sisig with Rice', 'Crispy, seasoned minced pork with onions, calamansi, egg, and steamed rice.', 75.0, 'Meals', '🍳', '15 mins'),
             ('Beef Caldereta Rice Bowl', 'Hearty beef stew in rich tomato gravy with bell peppers and potatoes.', 85.0, 'Meals', '🍲', '20 mins'),
@@ -220,7 +157,7 @@ def init_db():
             ('Creamy Leche Flan Slice', 'Silky smooth baked caramel custard dessert slice.', 35.0, 'Desserts', '🍮', '5 mins'),
             ('Crispy Banana Turon (3pcs)', 'Sweet banana and jackfruit wrapped and glazed in melted brown sugar.', 25.0, 'Desserts', '🍌', '5 mins'),
         ]
-        for name, desc, price, cat, icon, prep in sample_items:
+        for name, desc, price, cat, icon, prep in items:
             db.session.add(MenuItem(name=name, description=desc, price=price, category=cat, available=True, image_url=icon, prep_time=prep))
 
     db.session.commit()
@@ -228,7 +165,6 @@ def init_db():
 
 with app.app_context():
     try:
-        db.create_all()
         init_db()
     except Exception as e:
         print(f"DB Init notice: {e}")
@@ -237,12 +173,8 @@ with app.app_context():
 @app.errorhandler(500)
 def handle_500_error(e):
     import traceback
-    return f"<div style='font-family:sans-serif;padding:24px;'><h3 style='color:#dc3545;'>Application Notice (500)</h3><pre style='background:#f8f9fa;padding:16px;border:1px solid #dee2e6;border-radius:8px;overflow-x:auto;'>{traceback.format_exc()}</pre></div>", 500
+    return f"<div style='font-family:sans-serif;padding:24px;'><h3 style='color:#dc3545;'>Error 500</h3><pre>{traceback.format_exc()}</pre></div>", 500
 
-
-# ---------------------------------------------------------------------------
-# AUTHENTICATION & ACCESS DECORATORS
-# ---------------------------------------------------------------------------
 
 def login_required(f):
     @wraps(f)
@@ -284,24 +216,13 @@ def save_cart(cart):
 def inject_globals():
     cart = get_cart()
     cart_count = sum(cart.values()) if cart else 0
-    pending_topups_count = 0
-    try:
-        if session.get('role') == 'admin':
-            pending_topups_count = TopUpRequest.query.filter_by(status='pending').count()
-    except Exception:
-        pending_topups_count = 0
     return dict(
         current_user=current_user(),
         cart_count=cart_count,
-        pending_topups_count=pending_topups_count,
         db_type=app.config.get('DB_TYPE', 'Database'),
         now_year=datetime.utcnow().year,
     )
 
-
-# ---------------------------------------------------------------------------
-# CORE & AUTH ROUTES
-# ---------------------------------------------------------------------------
 
 @app.route('/')
 def index():
@@ -317,31 +238,21 @@ def register():
         email = request.form.get('email', '').strip().lower()
         password = request.form.get('password', '')
         phone = request.form.get('phone', '').strip()
-
         if not name or not email or not password:
             flash('Name, email, and password are required.', 'danger')
             return redirect(url_for('register'))
-
-        existing = User.query.filter_by(email=email).first()
-        if existing:
+        if User.query.filter_by(email=email).first():
             flash('An account with that email already exists.', 'danger')
             return redirect(url_for('register'))
-
-        new_user = User(
-            name=name,
-            email=email,
+        db.session.add(User(
+            name=name, email=email,
             password_hash=generate_password_hash(password),
-            role='user',
-            wallet_balance=100.0,
-            phone=phone,
+            role='user', wallet_balance=100.0, phone=phone,
             created_at=datetime.utcnow().isoformat()
-        )
-        db.session.add(new_user)
+        ))
         db.session.commit()
-
         flash('Account created with ₱100 welcome balance! Please log in.', 'success')
         return redirect(url_for('login'))
-
     return render_template('register.html')
 
 
@@ -351,17 +262,14 @@ def login():
         email = request.form.get('email', '').strip().lower()
         password = request.form.get('password', '')
         user = User.query.filter_by(email=email).first()
-
         if user and check_password_hash(user.password_hash, password):
             session['user_id'] = user.id
             session['role'] = user.role
             session['name'] = user.name
             flash(f'Welcome back, {user.name}!', 'success')
             return redirect(url_for('admin_dashboard') if user.role == 'admin' else url_for('menu'))
-
         flash('Invalid email or password. Please try again.', 'danger')
         return redirect(url_for('login'))
-
     return render_template('login.html')
 
 
@@ -372,34 +280,20 @@ def logout():
     return redirect(url_for('login'))
 
 
-# ---------------------------------------------------------------------------
-# CUSTOMER: MENU & ORDERING ROUTES
-# ---------------------------------------------------------------------------
-
 @app.route('/menu')
 @login_required
 def menu():
     category_filter = request.args.get('category', '').strip()
     search_query = request.args.get('q', '').strip()
-
     query = MenuItem.query.filter_by(available=True)
-
     if category_filter and category_filter != 'All':
         query = query.filter_by(category=category_filter)
-
     if search_query:
         query = query.filter(MenuItem.name.ilike(f'%{search_query}%'))
-
     items = query.order_by(MenuItem.category, MenuItem.name).all()
     all_categories = [c[0] for c in db.session.query(MenuItem.category).distinct().order_by(MenuItem.category).all()]
-
-    return render_template(
-        'menu.html',
-        items=items,
-        categories=all_categories,
-        active_category=category_filter or 'All',
-        search_query=search_query
-    )
+    return render_template('menu.html', items=items, categories=all_categories,
+                           active_category=category_filter or 'All', search_query=search_query)
 
 
 @app.route('/cart/add/<int:item_id>', methods=['POST'])
@@ -409,7 +303,6 @@ def add_to_cart(item_id):
     if not item or not item.available:
         flash('That item is currently unavailable.', 'warning')
         return redirect(url_for('menu'))
-
     qty = int(request.form.get('qty', 1))
     cart = get_cart()
     key = str(item_id)
@@ -426,7 +319,6 @@ def cart():
     cart_data = get_cart()
     line_items = []
     total = 0.0
-
     for item_id_str, qty in list(cart_data.items()):
         item = MenuItem.query.get(int(item_id_str))
         if not item or not item.available:
@@ -434,18 +326,12 @@ def cart():
         subtotal = item.price * qty
         total += subtotal
         line_items.append({'item': item, 'qty': qty, 'subtotal': subtotal})
-
     active_reservations = Reservation.query.filter(
         Reservation.user_id == user.id,
         Reservation.status.in_(['pending', 'confirmed'])
-    ).order_by(Reservation.reservation_date.desc(), Reservation.reservation_time.desc()).all()
-
-    return render_template(
-        'cart.html',
-        line_items=line_items,
-        total=total,
-        active_reservations=active_reservations
-    )
+    ).order_by(Reservation.reservation_date.desc()).all()
+    return render_template('cart.html', line_items=line_items, total=total,
+                           active_reservations=active_reservations)
 
 
 @app.route('/cart/update/<int:item_id>', methods=['POST'])
@@ -455,7 +341,6 @@ def update_cart(item_id):
         qty = int(request.form.get('qty', 1))
     except ValueError:
         qty = 1
-
     cart = get_cart()
     key = str(item_id)
     if qty <= 0:
@@ -481,72 +366,50 @@ def remove_from_cart(item_id):
 def checkout():
     user = current_user()
     cart_data = get_cart()
-
     if not cart_data:
-        flash('Your cart is empty. Please choose some items from our menu.', 'warning')
+        flash('Your cart is empty.', 'warning')
         return redirect(url_for('menu'))
-
     order_type = request.form.get('order_type', 'pickup')
     pickup_time = request.form.get('pickup_time', 'ASAP').strip() or 'ASAP'
     payment_method = request.form.get('payment_method', 'wallet')
     special_instructions = request.form.get('special_instructions', '').strip()
     reservation_id_raw = request.form.get('reservation_id')
     reservation_id = int(reservation_id_raw) if reservation_id_raw and reservation_id_raw.isdigit() else None
-
     total = 0.0
     order_items_to_create = []
-
     for item_id_str, qty in cart_data.items():
         item = MenuItem.query.get(int(item_id_str))
         if not item or not item.available:
             continue
-        subtotal = item.price * qty
-        total += subtotal
+        total += item.price * qty
         order_items_to_create.append((item.id, item.name, item.price, qty))
-
     if not order_items_to_create:
         flash('Selected items are no longer available.', 'danger')
         save_cart({})
         return redirect(url_for('menu'))
-
     payment_status = 'paid'
     if payment_method == 'wallet':
         if user.wallet_balance < total:
             shortage = total - user.wallet_balance
-            flash(f'Insufficient wallet balance! Total is P{total:.2f}, you have P{user.wallet_balance:.2f}. Need P{shortage:.2f} more.', 'danger')
+            flash(f'Insufficient wallet balance! Need ₱{shortage:.2f} more.', 'danger')
             return redirect(url_for('wallet'))
         user.wallet_balance -= total
     elif payment_method == 'cash':
         payment_status = 'pending'
-
     new_order = Order(
-        user_id=user.id,
-        reservation_id=reservation_id,
-        order_type=order_type,
-        total=total,
-        payment_method=payment_method,
-        payment_status=payment_status,
-        status='pending',
-        pickup_time=pickup_time,
-        special_instructions=special_instructions,
+        user_id=user.id, reservation_id=reservation_id, order_type=order_type,
+        total=total, payment_method=payment_method, payment_status=payment_status,
+        status='pending', pickup_time=pickup_time, special_instructions=special_instructions,
         created_at=datetime.utcnow().isoformat()
     )
     db.session.add(new_order)
     db.session.flush()
-
     for m_id, name, price, qty in order_items_to_create:
-        db.session.add(OrderItem(
-            order_id=new_order.id,
-            menu_item_id=m_id,
-            item_name=name,
-            price=price,
-            qty=qty
-        ))
-
+        db.session.add(OrderItem(order_id=new_order.id, menu_item_id=m_id,
+                                  item_name=name, price=price, qty=qty))
     db.session.commit()
     save_cart({})
-
-    flash(f'Order #{new_order.id} placed successfully!', 'success')
+    flash(f'🎉 Order #{new_order.id} placed successfully!', 'success')
     return redirect(url_for('orders'))
 
 
@@ -563,74 +426,48 @@ def orders():
 def cancel_order(order_id):
     user = current_user()
     order = Order.query.filter_by(id=order_id, user_id=user.id).first()
-
     if not order:
         flash('Order not found.', 'danger')
         return redirect(url_for('orders'))
-
     if order.status != 'pending':
         flash('Only pending orders can be cancelled.', 'warning')
         return redirect(url_for('orders'))
-
     if order.payment_method == 'wallet' and order.payment_status == 'paid':
         user.wallet_balance += order.total
         order.payment_status = 'refunded'
-        flash(f'Order #{order.id} cancelled. P{order.total:.2f} refunded to your wallet.', 'success')
+        flash(f'Order #{order.id} cancelled. ₱{order.total:.2f} refunded to your wallet.', 'success')
     else:
         flash(f'Order #{order.id} has been cancelled.', 'info')
-
     order.status = 'cancelled'
     db.session.commit()
     return redirect(url_for('orders'))
 
 
-# ---------------------------------------------------------------------------
-# CUSTOMER: TABLE RESERVATION ROUTES
-# ---------------------------------------------------------------------------
-
 @app.route('/reservations', methods=['GET', 'POST'])
 @login_required
 def reservations():
     user = current_user()
-
     if request.method == 'POST':
-        customer_name = request.form.get('customer_name', '').strip() or user.name
-        customer_phone = request.form.get('customer_phone', '').strip() or user.phone or 'N/A'
-        customer_email = request.form.get('customer_email', '').strip() or user.email
         reservation_date = request.form.get('reservation_date', '').strip()
         reservation_time = request.form.get('reservation_time', '').strip()
-        party_size = int(request.form.get('party_size', 2))
-        table_preference = request.form.get('table_preference', 'Main Dining Hall')
-        special_notes = request.form.get('special_notes', '').strip()
-        preorder_food = request.form.get('preorder_food') == 'yes'
-
         if not reservation_date or not reservation_time:
             flash('Please select both a reservation date and time.', 'danger')
             return redirect(url_for('reservations'))
-
         new_res = Reservation(
             user_id=user.id,
-            customer_name=customer_name,
-            customer_phone=customer_phone,
-            customer_email=customer_email,
-            reservation_date=reservation_date,
-            reservation_time=reservation_time,
-            party_size=party_size,
-            table_preference=table_preference,
-            special_notes=special_notes,
-            status='pending',
-            created_at=datetime.utcnow().isoformat()
+            customer_name=request.form.get('customer_name', '').strip() or user.name,
+            customer_phone=request.form.get('customer_phone', '').strip() or user.phone or 'N/A',
+            customer_email=request.form.get('customer_email', '').strip() or user.email,
+            reservation_date=reservation_date, reservation_time=reservation_time,
+            party_size=int(request.form.get('party_size', 2)),
+            table_preference=request.form.get('table_preference', 'Main Dining Hall'),
+            special_notes=request.form.get('special_notes', '').strip(),
+            status='pending', created_at=datetime.utcnow().isoformat()
         )
         db.session.add(new_res)
         db.session.commit()
-
-        if preorder_food:
-            flash(f'Reservation #{new_res.id} placed! Now choose dishes to pre-order.', 'success')
-            return redirect(url_for('menu'))
-
-        flash(f'Reservation #{new_res.id} successfully placed for {reservation_date} at {reservation_time}.', 'success')
+        flash(f'Reservation #{new_res.id} placed for {reservation_date} at {reservation_time}.', 'success')
         return redirect(url_for('reservations'))
-
     user_reservations = Reservation.query.filter_by(user_id=user.id).order_by(Reservation.created_at.desc()).all()
     today_str = datetime.utcnow().strftime('%Y-%m-%d')
     return render_template('reservations.html', reservations=user_reservations, today_str=today_str)
@@ -641,75 +478,37 @@ def reservations():
 def cancel_reservation(reservation_id):
     user = current_user()
     reservation = Reservation.query.filter_by(id=reservation_id, user_id=user.id).first()
-
     if not reservation:
         flash('Reservation not found.', 'danger')
         return redirect(url_for('reservations'))
-
     if reservation.status in ('completed', 'cancelled'):
         flash('This reservation cannot be cancelled.', 'warning')
         return redirect(url_for('reservations'))
-
     reservation.status = 'cancelled'
     db.session.commit()
     flash(f'Reservation #{reservation.id} has been cancelled.', 'info')
     return redirect(url_for('reservations'))
 
 
-# ---------------------------------------------------------------------------
-# CUSTOMER: WALLET ROUTES
-# ---------------------------------------------------------------------------
-
 @app.route('/wallet', methods=['GET', 'POST'])
 @login_required
 def wallet():
     user = current_user()
-
     if request.method == 'POST':
         try:
             amount = float(request.form.get('amount', 0))
         except ValueError:
             amount = 0.0
-
         payment_provider = request.form.get('provider', 'GCash')
-        reference_number = request.form.get('reference_number', '').strip()
-
         if amount <= 0:
-            flash('Please enter a valid top-up amount greater than P0.', 'danger')
-            return redirect(url_for('wallet'))
-
-        if not reference_number:
-            flash('Please enter your payment reference number.', 'danger')
-            return redirect(url_for('wallet'))
-
-        top_up = TopUpRequest(
-            user_id=user.id,
-            amount=amount,
-            provider=payment_provider,
-            reference_number=reference_number,
-            status='pending',
-            created_at=datetime.utcnow().isoformat()
-        )
-        db.session.add(top_up)
-        db.session.commit()
-
-        flash(
-            f'Top-up request of P{amount:.2f} via {payment_provider} submitted! '
-            f'Reference: {reference_number}. '
-            f'Please wait for admin verification before your balance is credited.',
-            'info'
-        )
+            flash('Please enter a valid top-up amount greater than ₱0.', 'danger')
+        else:
+            user.wallet_balance += amount
+            db.session.commit()
+            flash(f'✅ Successfully loaded ₱{amount:.2f} via {payment_provider}!', 'success')
         return redirect(url_for('wallet'))
+    return render_template('wallet.html')
 
-    topup_history = TopUpRequest.query.filter_by(user_id=user.id)\
-        .order_by(TopUpRequest.created_at.desc()).limit(10).all()
-
-    return render_template('wallet.html', topup_history=topup_history)
-
-
-# ---------------------------------------------------------------------------
-# ADMIN ROUTES
-# ---------------------------------------------------------------------------
 
 @app.route('/admin')
 @login_required
@@ -721,28 +520,14 @@ def admin_dashboard():
     pending_orders = Order.query.filter(Order.status.in_(['pending', 'preparing'])).count()
     total_reservations = Reservation.query.count()
     pending_reservations = Reservation.query.filter(Reservation.status.in_(['pending', 'confirmed'])).count()
-
-    revenue_res = db.session.query(db.func.coalesce(db.func.sum(Order.total), 0.0))\
-        .filter(Order.status != 'cancelled').scalar()
+    revenue_res = db.session.query(db.func.coalesce(db.func.sum(Order.total), 0.0)).filter(Order.status != 'cancelled').scalar()
     revenue = float(revenue_res or 0.0)
-
     recent_orders = Order.query.order_by(Order.created_at.desc()).limit(8).all()
-    upcoming_reservations = Reservation.query.order_by(
-        Reservation.reservation_date.desc(), Reservation.reservation_time.desc()
-    ).limit(6).all()
-
-    return render_template(
-        'admin_dashboard.html',
-        total_users=total_users,
-        total_items=total_items,
-        total_orders=total_orders,
-        pending_orders=pending_orders,
-        total_reservations=total_reservations,
-        pending_reservations=pending_reservations,
-        revenue=revenue,
-        recent_orders=recent_orders,
-        upcoming_reservations=upcoming_reservations
-    )
+    upcoming_reservations = Reservation.query.order_by(Reservation.reservation_date.desc()).limit(6).all()
+    return render_template('admin_dashboard.html', total_users=total_users, total_items=total_items,
+                           total_orders=total_orders, pending_orders=pending_orders,
+                           total_reservations=total_reservations, pending_reservations=pending_reservations,
+                           revenue=revenue, recent_orders=recent_orders, upcoming_reservations=upcoming_reservations)
 
 
 @app.route('/admin/orders')
@@ -751,22 +536,14 @@ def admin_dashboard():
 def admin_orders():
     status_filter = request.args.get('status', 'all')
     type_filter = request.args.get('type', 'all')
-
     query = Order.query
-
     if status_filter != 'all':
         query = query.filter_by(status=status_filter)
     if type_filter != 'all':
         query = query.filter_by(order_type=type_filter)
-
     all_orders = query.order_by(Order.created_at.desc()).all()
-
-    return render_template(
-        'admin_orders.html',
-        orders=all_orders,
-        active_status=status_filter,
-        active_type=type_filter
-    )
+    return render_template('admin_orders.html', orders=all_orders,
+                           active_status=status_filter, active_type=type_filter)
 
 
 @app.route('/admin/orders/status/<int:order_id>', methods=['POST'])
@@ -775,19 +552,16 @@ def admin_orders():
 def admin_order_status(order_id):
     order = Order.query.get(order_id)
     new_status = request.form.get('status')
-
     valid_statuses = ('pending', 'preparing', 'ready', 'completed', 'cancelled')
     if order and new_status in valid_statuses:
         if new_status == 'cancelled' and order.status != 'cancelled':
             if order.payment_method == 'wallet' and order.payment_status == 'paid':
                 order.user.wallet_balance += order.total
                 order.payment_status = 'refunded'
-                flash(f'Order #{order.id} cancelled. P{order.total:.2f} refunded to {order.user.name}.', 'info')
-
+                flash(f'Order #{order.id} cancelled. ₱{order.total:.2f} refunded to {order.user.name}.', 'info')
         order.status = new_status
         db.session.commit()
         flash(f'Order #{order_id} marked as {new_status.upper()}.', 'success')
-
     return redirect(request.referrer or url_for('admin_orders'))
 
 
@@ -797,24 +571,14 @@ def admin_order_status(order_id):
 def admin_reservations():
     status_filter = request.args.get('status', 'all')
     date_filter = request.args.get('date', '').strip()
-
     query = Reservation.query
-
     if status_filter != 'all':
         query = query.filter_by(status=status_filter)
     if date_filter:
         query = query.filter_by(reservation_date=date_filter)
-
-    reservations_list = query.order_by(
-        Reservation.reservation_date.desc(), Reservation.reservation_time.desc()
-    ).all()
-
-    return render_template(
-        'admin_reservations.html',
-        reservations=reservations_list,
-        active_status=status_filter,
-        active_date=date_filter
-    )
+    reservations_list = query.order_by(Reservation.reservation_date.desc()).all()
+    return render_template('admin_reservations.html', reservations=reservations_list,
+                           active_status=status_filter, active_date=date_filter)
 
 
 @app.route('/admin/reservations/status/<int:reservation_id>', methods=['POST'])
@@ -823,13 +587,11 @@ def admin_reservations():
 def admin_reservation_status(reservation_id):
     res = Reservation.query.get(reservation_id)
     new_status = request.form.get('status')
-
     valid_statuses = ('pending', 'confirmed', 'seated', 'completed', 'cancelled')
     if res and new_status in valid_statuses:
         res.status = new_status
         db.session.commit()
-        flash(f'Reservation #{res.id} ({res.customer_name}) marked as {new_status.upper()}.', 'success')
-
+        flash(f'Reservation #{res.id} marked as {new_status.upper()}.', 'success')
     return redirect(request.referrer or url_for('admin_reservations'))
 
 
@@ -851,26 +613,16 @@ def admin_menu_add():
     category = request.form.get('category', 'General').strip() or 'General'
     image_url = request.form.get('image_url', '').strip()
     prep_time = request.form.get('prep_time', '15 mins').strip() or '15 mins'
-
     try:
         price = float(request.form.get('price', 0))
     except ValueError:
         price = 0.0
-
     if not name or price <= 0:
         flash('Item name and a valid price are required.', 'danger')
         return redirect(url_for('admin_menu'))
-
-    new_item = MenuItem(
-        name=name,
-        description=description,
-        price=price,
-        category=category,
-        available=True,
-        image_url=image_url or '🍽️',
-        prep_time=prep_time
-    )
-    db.session.add(new_item)
+    db.session.add(MenuItem(name=name, description=description, price=price,
+                             category=category, available=True,
+                             image_url=image_url or '🍽️', prep_time=prep_time))
     db.session.commit()
     flash(f'Successfully added "{name}" to the menu.', 'success')
     return redirect(url_for('admin_menu'))
@@ -884,8 +636,7 @@ def admin_menu_toggle(item_id):
     if item:
         item.available = not item.available
         db.session.commit()
-        status_text = 'Available' if item.available else 'Hidden'
-        flash(f'"{item.name}" is now marked as {status_text}.', 'info')
+        flash(f'"{item.name}" is now {"Available" if item.available else "Hidden"}.', 'info')
     return redirect(url_for('admin_menu'))
 
 
@@ -906,9 +657,7 @@ def admin_menu_delete(item_id):
 @admin_required
 def admin_users():
     users = User.query.filter_by(role='user').order_by(User.name).all()
-    pending_topups = TopUpRequest.query.filter_by(status='pending')\
-        .order_by(TopUpRequest.created_at.asc()).all()
-    return render_template('admin_users.html', users=users, pending_topups=pending_topups)
+    return render_template('admin_users.html', users=users)
 
 
 @app.route('/admin/users/topup/<int:user_id>', methods=['POST'])
@@ -920,59 +669,12 @@ def admin_user_topup(user_id):
         amount = float(request.form.get('amount', 0))
     except ValueError:
         amount = 0.0
-
     if user and amount > 0:
         user.wallet_balance += amount
         db.session.commit()
-        flash(f'Added P{amount:.2f} credit to {user.name}\'s wallet.', 'success')
+        flash(f'Added ₱{amount:.2f} to {user.name}\'s wallet.', 'success')
     else:
         flash('Invalid top-up amount.', 'danger')
-
-    return redirect(url_for('admin_users'))
-
-
-@app.route('/admin/topup/approve/<int:request_id>', methods=['POST'])
-@login_required
-@admin_required
-def admin_topup_approve(request_id):
-    topup = TopUpRequest.query.get(request_id)
-    if not topup or topup.status != 'pending':
-        flash('Top-up request not found or already processed.', 'warning')
-        return redirect(url_for('admin_users'))
-
-    topup.user.wallet_balance += topup.amount
-    topup.status = 'approved'
-    topup.processed_at = datetime.utcnow().isoformat()
-    db.session.commit()
-
-    flash(
-        f'Approved P{topup.amount:.2f} top-up for {topup.user.name} '
-        f'(Ref: {topup.reference_number}). Balance credited.',
-        'success'
-    )
-    return redirect(url_for('admin_users'))
-
-
-@app.route('/admin/topup/reject/<int:request_id>', methods=['POST'])
-@login_required
-@admin_required
-def admin_topup_reject(request_id):
-    topup = TopUpRequest.query.get(request_id)
-    if not topup or topup.status != 'pending':
-        flash('Top-up request not found or already processed.', 'warning')
-        return redirect(url_for('admin_users'))
-
-    admin_note = request.form.get('admin_note', '').strip()
-    topup.status = 'rejected'
-    topup.admin_note = admin_note or 'Invalid or unverified payment reference.'
-    topup.processed_at = datetime.utcnow().isoformat()
-    db.session.commit()
-
-    flash(
-        f'Rejected top-up request of P{topup.amount:.2f} for {topup.user.name}. '
-        f'No balance was added.',
-        'info'
-    )
     return redirect(url_for('admin_users'))
 
 
