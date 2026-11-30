@@ -69,6 +69,15 @@ def serve_css():
     if os.path.exists(static_css):
         return send_from_directory(os.path.join(BASE_DIR, 'static'), 'style.css')
     return send_from_directory(BASE_DIR, 'style.css')
+
+
+class User(db.Model):
+    __tablename__ = 'user'
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(120), nullable=False)
+    email = db.Column(db.String(120), unique=True, nullable=False)
+    password_hash = db.Column(db.String(256), nullable=False)
+    role = db.Column(db.String(20), nullable=False, default='user')
     wallet_balance = db.Column(db.Float, nullable=False, default=0.0)
     phone = db.Column(db.String(50), nullable=True, default='')
     created_at = db.Column(db.String(50), nullable=False, default=lambda: datetime.utcnow().isoformat())
@@ -131,8 +140,46 @@ class OrderItem(db.Model):
     qty = db.Column(db.Integer, nullable=False, default=1)
 
 
+def ensure_sqlite_columns():
+    if not str(db.engine.url).startswith('sqlite'):
+        return
+    with db.engine.connect() as conn:
+        try:
+            user_cols = [row[1] for row in conn.execute(db.text("PRAGMA table_info(user)")).fetchall()]
+            if 'phone' not in user_cols:
+                conn.execute(db.text("ALTER TABLE user ADD COLUMN phone TEXT DEFAULT ''"))
+                conn.commit()
+        except Exception:
+            pass
+        try:
+            order_cols = [row[1] for row in conn.execute(db.text("PRAGMA table_info(\"order\")")).fetchall()]
+            if 'reservation_id' not in order_cols:
+                conn.execute(db.text("ALTER TABLE \"order\" ADD COLUMN reservation_id INTEGER"))
+            if 'order_type' not in order_cols:
+                conn.execute(db.text("ALTER TABLE \"order\" ADD COLUMN order_type TEXT DEFAULT 'pickup'"))
+            if 'payment_method' not in order_cols:
+                conn.execute(db.text("ALTER TABLE \"order\" ADD COLUMN payment_method TEXT DEFAULT 'wallet'"))
+            if 'payment_status' not in order_cols:
+                conn.execute(db.text("ALTER TABLE \"order\" ADD COLUMN payment_status TEXT DEFAULT 'paid'"))
+            if 'special_instructions' not in order_cols:
+                conn.execute(db.text("ALTER TABLE \"order\" ADD COLUMN special_instructions TEXT DEFAULT ''"))
+            conn.commit()
+        except Exception:
+            pass
+        try:
+            menu_cols = [row[1] for row in conn.execute(db.text("PRAGMA table_info(menu_item)")).fetchall()]
+            if 'image_url' not in menu_cols:
+                conn.execute(db.text("ALTER TABLE menu_item ADD COLUMN image_url TEXT DEFAULT ''"))
+            if 'prep_time' not in menu_cols:
+                conn.execute(db.text("ALTER TABLE menu_item ADD COLUMN prep_time TEXT DEFAULT '15 mins'"))
+            conn.commit()
+        except Exception:
+            pass
+
+
 def init_db():
     db.create_all()
+    ensure_sqlite_columns()
 
     admin = User.query.filter_by(email='admin@canteen.com').first()
     if not admin:
@@ -153,7 +200,7 @@ def init_db():
         ))
 
     if MenuItem.query.count() == 0:
-        items = [
+        sample_items = [
             ('Chicken Adobo Rice Bowl', 'Savory tender chicken braised in garlic, soy sauce, vinegar, with hot steamed rice.', 65.0, 'Meals', '🍗', '15 mins'),
             ('Sizzling Pork Sisig with Rice', 'Crispy, seasoned minced pork with onions, calamansi, egg, and steamed rice.', 75.0, 'Meals', '🍳', '15 mins'),
             ('Beef Caldereta Rice Bowl', 'Hearty beef stew in rich tomato gravy with bell peppers and potatoes.', 85.0, 'Meals', '🍲', '20 mins'),
@@ -171,9 +218,9 @@ def init_db():
             ('Creamy Leche Flan Slice', 'Silky smooth baked caramel custard dessert slice.', 35.0, 'Desserts', '🍮', '5 mins'),
             ('Crispy Banana Turon (3pcs)', 'Sweet banana and jackfruit wrapped and glazed in melted brown sugar.', 25.0, 'Desserts', '🍌', '5 mins'),
         ]
-        for name, desc, price, cat, icon, prep in items:
-            db.session.add(MenuItem(name=name, description=desc, price=price, category=cat, available=True, image_url=icon, prep_time=prep))
-
+        for name, desc, price, cat, icon, prep in sample_items:
+            db.session.add(MenuItem(name=name, description=desc, price=price,
+                                    category=cat, available=True, image_url=icon, prep_time=prep))
     db.session.commit()
 
 
@@ -181,7 +228,7 @@ with app.app_context():
     try:
         init_db()
     except Exception as e:
-        print(f"DB Init notice: {e}")
+        print(f"DB init notice: {e}")
 
 
 @app.errorhandler(500)
@@ -343,7 +390,7 @@ def cart():
     active_reservations = Reservation.query.filter(
         Reservation.user_id == user.id,
         Reservation.status.in_(['pending', 'confirmed'])
-    ).order_by(Reservation.reservation_date.desc()).all()
+    ).order_by(Reservation.reservation_date.desc(), Reservation.reservation_time.desc()).all()
     return render_template('cart.html', line_items=line_items, total=total,
                            active_reservations=active_reservations)
 
@@ -381,7 +428,7 @@ def checkout():
     user = current_user()
     cart_data = get_cart()
     if not cart_data:
-        flash('Your cart is empty.', 'warning')
+        flash('Your cart is empty. Please choose some delicious items from our menu.', 'warning')
         return redirect(url_for('menu'))
     order_type = request.form.get('order_type', 'pickup')
     pickup_time = request.form.get('pickup_time', 'ASAP').strip() or 'ASAP'
@@ -408,6 +455,8 @@ def checkout():
             flash(f'Insufficient wallet balance! Need ₱{shortage:.2f} more.', 'danger')
             return redirect(url_for('wallet'))
         user.wallet_balance -= total
+    elif payment_method in ('gcash', 'maya'):
+        payment_status = 'paid'
     elif payment_method == 'cash':
         payment_status = 'pending'
     new_order = Order(
@@ -423,7 +472,13 @@ def checkout():
                                   item_name=name, price=price, qty=qty))
     db.session.commit()
     save_cart({})
-    flash(f'🎉 Order #{new_order.id} placed successfully!', 'success')
+    pay_label = {
+        'wallet': f'₱{total:.2f} deducted from wallet',
+        'gcash': f'₱{total:.2f} paid via GCash',
+        'maya': f'₱{total:.2f} paid via Maya',
+        'cash': f'₱{total:.2f} to pay upon pickup'
+    }.get(payment_method, f'₱{total:.2f}')
+    flash(f'🎉 Order #{new_order.id} placed successfully! ({pay_label})', 'success')
     return redirect(url_for('orders'))
 
 
@@ -519,7 +574,7 @@ def wallet():
         else:
             user.wallet_balance += amount
             db.session.commit()
-            flash(f'✅ Successfully loaded ₱{amount:.2f} via {payment_provider}!', 'success')
+            flash(f'✅ Successfully loaded ₱{amount:.2f} into your wallet via {payment_provider}!', 'success')
         return redirect(url_for('wallet'))
     return render_template('wallet.html')
 
@@ -537,7 +592,7 @@ def admin_dashboard():
     revenue_res = db.session.query(db.func.coalesce(db.func.sum(Order.total), 0.0)).filter(Order.status != 'cancelled').scalar()
     revenue = float(revenue_res or 0.0)
     recent_orders = Order.query.order_by(Order.created_at.desc()).limit(8).all()
-    upcoming_reservations = Reservation.query.order_by(Reservation.reservation_date.desc()).limit(6).all()
+    upcoming_reservations = Reservation.query.order_by(Reservation.reservation_date.desc(), Reservation.reservation_time.desc()).limit(6).all()
     return render_template('admin_dashboard.html', total_users=total_users, total_items=total_items,
                            total_orders=total_orders, pending_orders=pending_orders,
                            total_reservations=total_reservations, pending_reservations=pending_reservations,
@@ -590,7 +645,7 @@ def admin_reservations():
         query = query.filter_by(status=status_filter)
     if date_filter:
         query = query.filter_by(reservation_date=date_filter)
-    reservations_list = query.order_by(Reservation.reservation_date.desc()).all()
+    reservations_list = query.order_by(Reservation.reservation_date.desc(), Reservation.reservation_time.desc()).all()
     return render_template('admin_reservations.html', reservations=reservations_list,
                            active_status=status_filter, active_date=date_filter)
 
@@ -605,7 +660,7 @@ def admin_reservation_status(reservation_id):
     if res and new_status in valid_statuses:
         res.status = new_status
         db.session.commit()
-        flash(f'Reservation #{res.id} marked as {new_status.upper()}.', 'success')
+        flash(f'Reservation #{res.id} ({res.customer_name}) marked as {new_status.upper()}.', 'success')
     return redirect(request.referrer or url_for('admin_reservations'))
 
 
