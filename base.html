@@ -32,6 +32,14 @@
             {% if current_user.role == 'admin' %}
               <li class="nav-item"><a class="nav-link" href="{{ url_for('admin_dashboard') }}"><i class="bi bi-speedometer2 me-1"></i>Dashboard</a></li>
               <li class="nav-item"><a class="nav-link" href="{{ url_for('admin_orders') }}"><i class="bi bi-box-seam me-1"></i>Orders</a></li>
+              <li class="nav-item">
+                <a class="nav-link position-relative" href="{{ url_for('admin_topups') }}">
+                  <i class="bi bi-wallet2 me-1"></i>Top-Ups
+                  {% if pending_topups_count %}
+                    <span class="badge rounded-pill ms-1" style="background:var(--cmdi-orange); font-size:0.7rem;">{{ pending_topups_count }}</span>
+                  {% endif %}
+                </a>
+              </li>
               <li class="nav-item"><a class="nav-link" href="{{ url_for('admin_menu') }}"><i class="bi bi-card-list me-1"></i>Menu Items</a></li>
               <li class="nav-item"><a class="nav-link" href="{{ url_for('admin_users') }}"><i class="bi bi-people me-1"></i>Students</a></li>
             {% else %}
