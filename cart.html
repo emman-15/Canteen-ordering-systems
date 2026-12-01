@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% block title %}Shopping Cart &amp; Checkout - CMDI Canteen Portal{% endblock %}
+{% block title %}Checkout &amp; Order Review - CMDI Canteen Portal{% endblock %}
 
 {% block content %}
 <div class="row mb-4">
@@ -44,7 +44,7 @@
                 </td>
                 <td class="fw-semibold">₱{{ '%.2f'|format(li.item.price) }}</td>
                 <td>
-                  <form method="POST" action="{{ url_for('update_cart', item_id=li.item.id) }}" class="d-flex align-items-center gap-1">
+                  <form method="POST" action="{{ url_for('update_checkout_item', item_id=li.item.id) }}" class="d-flex align-items-center gap-1">
                     <input type="number" name="qty" value="{{ li.qty }}" min="1" max="50" class="form-control form-control-sm text-center" style="max-width: 65px;">
                     <button type="submit" class="btn btn-sm btn-outline-secondary" title="Update Quantity">
                       <i class="bi bi-arrow-repeat"></i>
@@ -53,7 +53,7 @@
                 </td>
                 <td class="fw-bold text-success">₱{{ '%.2f'|format(li.subtotal) }}</td>
                 <td class="pe-4 text-end">
-                  <form method="POST" action="{{ url_for('remove_from_cart', item_id=li.item.id) }}">
+                  <form method="POST" action="{{ url_for('remove_checkout_item', item_id=li.item.id) }}">
                     <button type="submit" class="btn btn-sm btn-outline-danger border-0" title="Remove item">
                       <i class="bi bi-trash3"></i>
                     </button>
@@ -66,8 +66,8 @@
         </div>
       </div>
       <div class="card-footer bg-white py-3 ps-4 d-flex justify-content-between align-items-center">
-        <a href="{{ url_for('menu') }}" class="btn btn-outline-secondary btn-sm">
-          <i class="bi bi-arrow-left me-1"></i> Add More Items
+        <a href="{{ url_for('menu', add=1) }}" class="btn btn-outline-secondary btn-sm">
+          <i class="bi bi-plus-circle me-1"></i> Add More Items
         </a>
         <div class="fs-5">
           <span class="text-muted">Subtotal:</span>
@@ -203,11 +203,11 @@
 </div>
 
 {% else %}
-<!-- Empty Cart State -->
+<!-- Empty Order State -->
 <div class="card p-5 text-center shadow-sm">
-  <div class="display-1 text-muted mb-3">🛒</div>
-  <h3 class="fw-bold">Your cart is empty</h3>
-  <p class="text-muted mb-4">You haven't added any items to your tray yet. Check out our fresh canteen specials!</p>
+  <div class="display-1 text-muted mb-3">🍽️</div>
+  <h3 class="fw-bold">No items selected</h3>
+  <p class="text-muted mb-4">You haven't selected any dishes yet. Check out our fresh canteen menu to place an order!</p>
   <div>
     <a href="{{ url_for('menu') }}" class="btn btn-success btn-lg px-4 shadow-sm">
       <i class="bi bi-book me-1"></i> Browse Today's Menu
