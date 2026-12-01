@@ -1,0 +1,102 @@
+{% extends 'base.html' %}
+{% block title %}Wallet Top-Up Approvals - CMDI Canteen Portal Admin{% endblock %}
+
+{% block content %}
+<div class="row align-items-center mb-4">
+  <div class="col-md-7">
+    <h2 class="fw-bold mb-1">💳 Wallet Top-Up Approvals</h2>
+    <p class="text-muted mb-0">Verify payment reference numbers and approve or reject student wallet top-up requests.</p>
+  </div>
+  <div class="col-md-5 text-md-end mt-2 mt-md-0">
+    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-3 py-2">
+      Pending Requests: {{ pending_count }}
+    </span>
+  </div>
+</div>
+
+<!-- Status Filters -->
+<div class="card shadow-sm border-0 mb-4">
+  <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center gap-2">
+    <span class="small fw-bold text-muted me-2"><i class="bi bi-funnel me-1"></i>Filter Status:</span>
+    {% for s in ['all', 'pending', 'approved', 'rejected'] %}
+      <a href="{{ url_for('admin_topups', status=s) }}"
+         class="btn btn-sm {% if active_status == s %}btn-success{% else %}btn-outline-secondary border-0{% endif %} text-capitalize">
+        {{ s }}
+      </a>
+    {% endfor %}
+  </div>
+</div>
+
+<!-- Top-Up Requests Table -->
+<div class="card shadow-sm border-0">
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead class="table-light">
+          <tr>
+            <th class="ps-3">#</th>
+            <th>Student</th>
+            <th>Method</th>
+            <th>Reference Number</th>
+            <th>Amount</th>
+            <th>Requested At</th>
+            <th>Status</th>
+            <th class="pe-3 text-end">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for tx in transactions %}
+            <tr>
+              <td class="ps-3 fw-bold text-muted">#{{ tx.id }}</td>
+              <td>
+                <div class="fw-semibold">{{ tx.user.name }}</div>
+                <small class="text-muted">{{ tx.user.email }}</small>
+              </td>
+              <td>
+                <span class="badge bg-primary-subtle text-primary border border-primary-subtle">{{ tx.provider }}</span>
+              </td>
+              <td class="font-monospace fw-semibold">{{ tx.reference_number }}</td>
+              <td class="fw-bold text-success fs-6">₱{{ '%.2f'|format(tx.amount) }}</td>
+              <td class="small text-muted">{{ tx.created_at[:16].replace('T', ' ') }}</td>
+              <td>
+                {% if tx.status == 'approved' %}
+                  <span class="badge bg-success-subtle text-success border border-success-subtle">Approved</span>
+                {% elif tx.status == 'rejected' %}
+                  <span class="badge bg-danger-subtle text-danger border border-danger-subtle">Rejected</span>
+                {% else %}
+                  <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Pending</span>
+                {% endif %}
+              </td>
+              <td class="pe-3 text-end">
+                {% if tx.status == 'pending' %}
+                  <div class="d-inline-flex gap-2">
+                    <form method="POST" action="{{ url_for('admin_topup_approve', tx_id=tx.id) }}">
+                      <button type="submit" class="btn btn-sm btn-success">
+                        <i class="bi bi-check-lg me-1"></i>Approve
+                      </button>
+                    </form>
+                    <form method="POST" action="{{ url_for('admin_topup_reject', tx_id=tx.id) }}" onsubmit="return confirm('Reject this top-up request?');">
+                      <button type="submit" class="btn btn-sm btn-outline-danger">
+                        <i class="bi bi-x-lg me-1"></i>Reject
+                      </button>
+                    </form>
+                  </div>
+                {% else %}
+                  <span class="small text-muted">Processed</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% else %}
+            <tr>
+              <td colspan="8" class="text-center py-5 text-muted">
+                <i class="bi bi-wallet2 fs-2 text-secondary d-block mb-2"></i>
+                No top-up requests match this filter.
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
