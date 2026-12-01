@@ -1,88 +1,198 @@
 {% extends 'base.html' %}
-
-{% block title %}Admin Dashboard - CMDI Canteen{% endblock %}
+{% block title %}Admin Operations Dashboard - CMDI Canteen Portal{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-4 pb-2 border-bottom">
-    <div>
-        <h3 class="fw-bold mb-1" style="color: var(--cmdi-blue);"><i class="fa-solid fa-chart-line me-2 text-warning"></i>Operations Dashboard</h3>
-        <p class="text-muted mb-0">Overview of orders, kitchen queue, and daily canteen performance.</p>
-    </div>
+<div class="row align-items-center mb-4">
+  <div class="col-md-8">
+    <h2 class="fw-bold mb-1">📊 Admin Operations Dashboard</h2>
+    <p class="text-muted mb-0">Live monitoring for online orders, kitchen workflow, wallet top-ups, and revenue.</p>
+  </div>
+  <div class="col-md-4 text-md-end mt-2 mt-md-0">
+    <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2 fs-6">
+      <i class="bi bi-circle-fill text-success me-1" style="font-size: 0.6rem;"></i> Live System Connected
+    </span>
+  </div>
 </div>
 
-<!-- STATS CARDS -->
+<!-- 5 Key Metric Cards -->
 <div class="row g-3 mb-4">
-    <div class="col-md-3">
-        <div class="card card-custom p-3 shadow-sm border-start border-4 border-primary">
-            <span class="text-muted small fw-semibold">Total Orders</span>
-            <h3 class="fw-bold mb-0 mt-1" style="color: var(--cmdi-blue);">{{ total_orders }}</h3>
+  <!-- Revenue -->
+  <div class="col-sm-6 col-lg">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <span class="text-muted small fw-semibold text-uppercase">Revenue</span>
+          <div class="bg-success-subtle text-success rounded-circle p-2 d-inline-flex">
+            <i class="bi bi-cash-coin fs-5"></i>
+          </div>
         </div>
+        <h3 class="fw-bold mb-0 text-success">₱{{ '%.2f'|format(revenue) }}</h3>
+        <small class="text-muted">Total valid sales</small>
+      </div>
     </div>
-    <div class="col-md-3">
-        <div class="card card-custom p-3 shadow-sm border-start border-4 border-warning">
-            <span class="text-muted small fw-semibold">Pending Orders</span>
-            <h3 class="fw-bold mb-0 mt-1 text-warning">{{ pending_orders }}</h3>
+  </div>
+
+  <!-- Total Orders -->
+  <div class="col-sm-6 col-lg">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <span class="text-muted small fw-semibold text-uppercase">Total Orders</span>
+          <div class="bg-primary-subtle text-primary rounded-circle p-2 d-inline-flex">
+            <i class="bi bi-box-seam fs-5"></i>
+          </div>
         </div>
+        <h3 class="fw-bold mb-0 text-primary">{{ total_orders }}</h3>
+        <small class="text-muted">Placed via online tray</small>
+      </div>
     </div>
-    <div class="col-md-3">
-        <div class="card card-custom p-3 shadow-sm border-start border-4 border-success">
-            <span class="text-muted small fw-semibold">Total Sales</span>
-            <h3 class="fw-bold mb-0 mt-1 text-success">₱{{ '%.2f'|format(total_sales) }}</h3>
+  </div>
+
+  <!-- Kitchen Queue -->
+  <div class="col-sm-6 col-lg">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <span class="text-muted small fw-semibold text-uppercase">Kitchen Queue</span>
+          <div class="bg-warning-subtle text-warning rounded-circle p-2 d-inline-flex">
+            <i class="bi bi-fire fs-5"></i>
+          </div>
         </div>
+        <h3 class="fw-bold mb-0 text-warning">{{ pending_orders }}</h3>
+        <small class="text-muted">Pending / Cooking</small>
+      </div>
     </div>
-    <div class="col-md-3">
-        <div class="card card-custom p-3 shadow-sm border-start border-4 border-info">
-            <span class="text-muted small fw-semibold">Registered Users</span>
-            <h3 class="fw-bold mb-0 mt-1 text-info">{{ total_users }}</h3>
+  </div>
+
+  <!-- Wallet Top-Ups -->
+  <div class="col-sm-6 col-lg">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <span class="text-muted small fw-semibold text-uppercase">Wallet Top-Ups</span>
+          <div class="bg-info-subtle text-info rounded-circle p-2 d-inline-flex">
+            <i class="bi bi-wallet2 fs-5"></i>
+          </div>
         </div>
+        <h3 class="fw-bold mb-0 text-info">{{ total_topups }}</h3>
+        <small class="text-muted">₱{{ '%.2f'|format(total_topup_amount) }} loaded</small>
+      </div>
     </div>
+  </div>
+
+  <!-- Students -->
+  <div class="col-sm-6 col-lg">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-body">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <span class="text-muted small fw-semibold text-uppercase">Students</span>
+          <div class="bg-secondary-subtle text-secondary rounded-circle p-2 d-inline-flex">
+            <i class="bi bi-people fs-5"></i>
+          </div>
+        </div>
+        <h3 class="fw-bold mb-0 text-dark">{{ total_users }}</h3>
+        <small class="text-muted">Registered accounts</small>
+      </div>
+    </div>
+  </div>
 </div>
 
-<!-- RECENT ORDERS TABLE -->
-<div class="card card-custom p-4 shadow-sm">
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <h5 class="fw-bold mb-0" style="color: var(--cmdi-blue);">Recent Customer Orders</h5>
-        <a href="{{ url_for('admin_orders') }}" class="btn btn-sm btn-outline-primary rounded-pill">View All Orders</a>
-    </div>
-
-    <div class="table-responsive">
-        <table class="table align-middle">
-            <thead class="text-muted small">
-                <tr>
-                    <th>Order #</th>
-                    <th>Customer</th>
-                    <th>Type</th>
-                    <th>Total</th>
-                    <th>Status</th>
-                    <th>Date & Time</th>
-                </tr>
+<!-- Split Tables Section -->
+<div class="row g-4">
+  <!-- Recent Online Orders -->
+  <div class="col-lg-6">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+        <h5 class="mb-0 fw-bold"><i class="bi bi-receipt me-2 text-success"></i>Recent Online Orders</h5>
+        <a href="{{ url_for('admin_orders') }}" class="btn btn-outline-success btn-sm">View All Orders</a>
+      </div>
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0">
+            <thead class="table-light small text-muted">
+              <tr>
+                <th class="ps-3">#</th>
+                <th>Student</th>
+                <th>Type</th>
+                <th>Total</th>
+                <th>Status</th>
+                <th class="pe-3 text-end">Time</th>
+              </tr>
             </thead>
             <tbody>
-                {% for order in recent_orders %}
+              {% for o in recent_orders %}
                 <tr>
-                    <td class="fw-bold">#{{ order.id }}</td>
-                    <td>{{ (order.user.name or order.user.username) if order.user else 'Customer' }}</td>
-                    <td><span class="badge bg-light text-dark border text-uppercase">{{ order.order_type }}</span></td>
-                    <td class="fw-bold" style="color: var(--cmdi-orange);">₱{{ '%.2f'|format(order.total_amount) }}</td>
-                    <td>
-                        <span class="badge rounded-pill text-uppercase px-2 py-1
-                            {% if order.status == 'pending' %}bg-warning text-dark
-                            {% elif order.status == 'preparing' %}bg-info text-dark
-                            {% elif order.status == 'out_for_delivery' %}bg-primary text-white
-                            {% elif order.status == 'completed' %}bg-success text-white
-                            {% else %}bg-secondary text-white{% endif %}">
-                            {{ order.status.replace('_', ' ') }}
-                        </span>
-                    </td>
-                    <td class="small text-muted">{{ order.created_at.strftime('%b %d, %I:%M %p') }}</td>
+                  <td class="ps-3 fw-bold">#{{ o.id }}</td>
+                  <td>
+                    <div>{{ o.user.name }}</div>
+                    <small class="text-muted">{{ o.items|length }} item(s)</small>
+                  </td>
+                  <td>
+                    <span class="badge {% if o.order_type == 'dine_in' %}bg-primary-subtle text-primary{% else %}bg-success-subtle text-success{% endif %}">
+                      {{ '🪑 Dine' if o.order_type == 'dine_in' else '🥡 Pick' }}
+                    </span>
+                  </td>
+                  <td class="fw-bold text-success">₱{{ '%.2f'|format(o.total) }}</td>
+                  <td>
+                    <span class="badge badge-status badge-{{ o.status }}">{{ o.status }}</span>
+                  </td>
+                  <td class="pe-3 text-end small text-muted">
+                    {{ o.created_at[11:16] }}
+                  </td>
                 </tr>
-                {% else %}
+              {% else %}
                 <tr>
-                    <td colspan="6" class="text-center py-4 text-muted">No orders recorded yet.</td>
+                  <td colspan="6" class="text-center py-4 text-muted">No orders recorded yet.</td>
                 </tr>
-                {% endfor %}
+              {% endfor %}
             </tbody>
-        </table>
+          </table>
+        </div>
+      </div>
     </div>
+  </div>
+
+  <!-- Recent Wallet Top-Ups -->
+  <div class="col-lg-6">
+    <div class="card shadow-sm border-0 h-100">
+      <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+        <h5 class="mb-0 fw-bold"><i class="bi bi-wallet2 me-2 text-info"></i>Recent Wallet Top-Ups</h5>
+        <a href="{{ url_for('admin_users') }}" class="btn btn-outline-primary btn-sm">Manage Wallets</a>
+      </div>
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0">
+            <thead class="table-light small text-muted">
+              <tr>
+                <th class="ps-3">Student</th>
+                <th>Method</th>
+                <th>Reference #</th>
+                <th>Amount</th>
+                <th class="pe-3 text-end">Date</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for tx in recent_topups %}
+                <tr>
+                  <td class="ps-3">
+                    <div class="fw-semibold">{{ tx.user.name }}</div>
+                    <small class="text-muted">{{ tx.user.email }}</small>
+                  </td>
+                  <td><span class="badge bg-primary-subtle text-primary">{{ tx.provider }}</span></td>
+                  <td class="font-monospace small fw-semibold">{{ tx.reference_number }}</td>
+                  <td class="fw-bold text-success">₱{{ '%.2f'|format(tx.amount) }}</td>
+                  <td class="pe-3 text-end small text-muted">{{ tx.created_at[:16].replace('T', ' ') }}</td>
+                </tr>
+              {% else %}
+                <tr>
+                  <td colspan="5" class="text-center py-4 text-muted">No wallet top-ups recorded yet.</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
 </div>
 {% endblock %}
