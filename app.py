@@ -316,7 +316,7 @@ def logout():
 
 
 # ---------------------------------------------------------------------------
-# MENU & CART
+# MENU & DIRECT ORDERING
 # ---------------------------------------------------------------------------
 
 @app.route('/menu')
@@ -324,6 +324,7 @@ def logout():
 def menu():
     category_filter = request.args.get('category', '').strip()
     search_query = request.args.get('q', '').strip()
+    append_mode = request.args.get('add') == '1'
     query = MenuItem.query
     if category_filter and category_filter != 'All':
         query = query.filter_by(category=category_filter)
@@ -332,44 +333,32 @@ def menu():
     items = query.order_by(MenuItem.available.desc(), MenuItem.category, MenuItem.name).all()
     all_categories = [c[0] for c in db.session.query(MenuItem.category).distinct().order_by(MenuItem.category).all()]
     return render_template('menu.html', items=items, categories=all_categories,
-                           active_category=category_filter or 'All', search_query=search_query)
+                           active_category=category_filter or 'All', search_query=search_query,
+                           append_mode=append_mode)
 
 
-@app.route('/cart/add/<int:item_id>', methods=['POST'])
+@app.route('/order-now/<int:item_id>', methods=['POST'])
 @login_required
-def add_to_cart(item_id):
+def order_now(item_id):
     item = MenuItem.query.get(item_id)
     if not item or not item.available:
         flash('That item is currently unavailable.', 'warning')
         return redirect(url_for('menu'))
-    qty = int(request.form.get('qty', 1))
-    cart = get_cart()
+    try:
+        qty = max(1, int(request.form.get('qty', 1)))
+    except ValueError:
+        qty = 1
+    append_mode = request.form.get('append') == '1'
+    cart = get_cart() if append_mode else {}
     key = str(item_id)
-    cart[key] = cart.get(key, 0) + max(1, qty)
+    cart[key] = cart.get(key, 0) + qty
     save_cart(cart)
-    flash(f'Added {qty}x "{item.name}" to your cart.', 'success')
-    return redirect(request.referrer or url_for('menu'))
+    return redirect(url_for('checkout'))
 
 
-@app.route('/cart')
+@app.route('/checkout/update/<int:item_id>', methods=['POST'])
 @login_required
-def cart():
-    cart_data = get_cart()
-    line_items = []
-    total = 0.0
-    for item_id_str, qty in list(cart_data.items()):
-        item = MenuItem.query.get(int(item_id_str))
-        if not item or not item.available:
-            continue
-        subtotal = item.price * qty
-        total += subtotal
-        line_items.append({'item': item, 'qty': qty, 'subtotal': subtotal})
-    return render_template('cart.html', line_items=line_items, total=total)
-
-
-@app.route('/cart/update/<int:item_id>', methods=['POST'])
-@login_required
-def update_cart(item_id):
+def update_checkout_item(item_id):
     try:
         qty = int(request.form.get('qty', 1))
     except ValueError:
@@ -381,25 +370,38 @@ def update_cart(item_id):
     else:
         cart[key] = qty
     save_cart(cart)
-    return redirect(url_for('cart'))
+    return redirect(url_for('checkout') if cart else url_for('menu'))
 
 
-@app.route('/cart/remove/<int:item_id>', methods=['POST'])
+@app.route('/checkout/remove/<int:item_id>', methods=['POST'])
 @login_required
-def remove_from_cart(item_id):
-    get_cart().pop(str(item_id), None)
-    save_cart(get_cart())
-    flash('Item removed from cart.', 'info')
-    return redirect(url_for('cart'))
+def remove_checkout_item(item_id):
+    cart = get_cart()
+    cart.pop(str(item_id), None)
+    save_cart(cart)
+    flash('Item removed from order.', 'info')
+    return redirect(url_for('checkout') if cart else url_for('menu'))
 
 
-@app.route('/checkout', methods=['POST'])
+@app.route('/checkout', methods=['GET', 'POST'])
 @login_required
 def checkout():
     user = current_user()
     cart_data = get_cart()
+    if request.method == 'GET':
+        line_items = []
+        total = 0.0
+        for item_id_str, qty in list(cart_data.items()):
+            item = MenuItem.query.get(int(item_id_str))
+            if not item or not item.available:
+                continue
+            subtotal = item.price * qty
+            total += subtotal
+            line_items.append({'item': item, 'qty': qty, 'subtotal': subtotal})
+        return render_template('cart.html', line_items=line_items, total=total)
+
     if not cart_data:
-        flash('Your cart is empty.', 'warning')
+        flash('Please select an item from the menu first.', 'warning')
         return redirect(url_for('menu'))
     order_type = request.form.get('order_type', 'pickup')
     pickup_time = request.form.get('pickup_time', 'ASAP').strip() or 'ASAP'
