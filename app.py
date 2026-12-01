@@ -89,6 +89,7 @@ class WalletTransaction(db.Model):
     amount = db.Column(db.Float, nullable=False)
     provider = db.Column(db.String(50), nullable=False, default='GCash')
     reference_number = db.Column(db.String(100), unique=True, nullable=False)
+    status = db.Column(db.String(20), nullable=False, default='pending')
     created_at = db.Column(db.String(50), nullable=False, default=lambda: datetime.utcnow().isoformat())
 
 
@@ -135,6 +136,15 @@ class OrderItem(db.Model):
 
 def init_db():
     db.create_all()
+
+    inspector = db.inspect(db.engine)
+    if 'wallet_transaction' in inspector.get_table_names():
+        cols = [c['name'] for c in inspector.get_columns('wallet_transaction')]
+        if 'status' not in cols:
+            db.session.execute(db.text(
+                "ALTER TABLE wallet_transaction ADD COLUMN status VARCHAR(20) NOT NULL DEFAULT 'approved'"
+            ))
+            db.session.commit()
 
     if not User.query.filter_by(email='admin@canteen.com').first():
         db.session.add(User(
@@ -230,9 +240,16 @@ def save_cart(cart):
 @app.context_processor
 def inject_globals():
     cart = get_cart()
+    pending_topups_count = 0
+    if session.get('role') == 'admin':
+        try:
+            pending_topups_count = WalletTransaction.query.filter_by(status='pending').count()
+        except Exception:
+            pending_topups_count = 0
     return dict(
         current_user=current_user(),
         cart_count=sum(cart.values()) if cart else 0,
+        pending_topups_count=pending_topups_count,
         db_type=app.config.get('DB_TYPE', 'Database'),
         now_year=datetime.utcnow().year,
     )
@@ -479,16 +496,19 @@ def wallet():
         ).first():
             flash('This reference number has already been used. Please enter a new reference number.', 'danger')
         else:
-            user.wallet_balance += amount
             db.session.add(WalletTransaction(
                 user_id=user.id,
                 amount=amount,
                 provider=provider,
                 reference_number=reference_number,
+                status='pending',
                 created_at=datetime.utcnow().isoformat()
             ))
             db.session.commit()
-            flash(f'Successfully loaded P{amount:.2f} via {provider} (Ref: {reference_number})!', 'success')
+            flash(
+                f'Top-up request for P{amount:.2f} via {provider} (Ref: {reference_number}) submitted! Please wait for admin approval.',
+                'info'
+            )
         return redirect(url_for('wallet'))
     transactions = WalletTransaction.query.filter_by(user_id=user.id).order_by(WalletTransaction.created_at.desc()).all()
     return render_template('wallet.html', transactions=transactions)
@@ -507,16 +527,76 @@ def admin_dashboard():
     total_orders = Order.query.count()
     pending_orders = Order.query.filter(Order.status.in_(['pending', 'preparing'])).count()
     total_topups = WalletTransaction.query.count()
-    total_topup_amount = float(db.session.query(db.func.coalesce(db.func.sum(WalletTransaction.amount), 0.0)).scalar() or 0.0)
+    pending_topups = WalletTransaction.query.filter_by(status='pending').count()
+    total_topup_amount = float(
+        db.session.query(db.func.coalesce(db.func.sum(WalletTransaction.amount), 0.0))
+        .filter(WalletTransaction.status == 'approved').scalar() or 0.0
+    )
     revenue = float(db.session.query(db.func.coalesce(db.func.sum(Order.total), 0.0)).filter(Order.status != 'cancelled').scalar() or 0.0)
     recent_orders = Order.query.order_by(Order.created_at.desc()).limit(8).all()
-    recent_topups = WalletTransaction.query.order_by(WalletTransaction.created_at.desc()).limit(6).all()
+    recent_topups = WalletTransaction.query.order_by(
+        db.case((WalletTransaction.status == 'pending', 0), else_=1),
+        WalletTransaction.created_at.desc()
+    ).limit(6).all()
     return render_template('admin_dashboard.html',
                            total_users=total_users, total_items=total_items,
                            total_orders=total_orders, pending_orders=pending_orders,
-                           total_topups=total_topups, total_topup_amount=total_topup_amount,
+                           total_topups=total_topups, pending_topups=pending_topups,
+                           total_topup_amount=total_topup_amount,
                            revenue=revenue, recent_orders=recent_orders,
                            recent_topups=recent_topups)
+
+
+@app.route('/admin/topups')
+@login_required
+@admin_required
+def admin_topups():
+    status_filter = request.args.get('status', 'all')
+    query = WalletTransaction.query
+    if status_filter in ('pending', 'approved', 'rejected'):
+        query = query.filter_by(status=status_filter)
+    transactions = query.order_by(
+        db.case((WalletTransaction.status == 'pending', 0), else_=1),
+        WalletTransaction.created_at.desc()
+    ).all()
+    pending_count = WalletTransaction.query.filter_by(status='pending').count()
+    return render_template('admin_topups.html',
+                           transactions=transactions,
+                           active_status=status_filter,
+                           pending_count=pending_count)
+
+
+@app.route('/admin/topups/approve/<int:tx_id>', methods=['POST'])
+@login_required
+@admin_required
+def admin_topup_approve(tx_id):
+    tx = WalletTransaction.query.get(tx_id)
+    if not tx:
+        flash('Top-up request not found.', 'danger')
+    elif tx.status != 'pending':
+        flash('This top-up request has already been processed.', 'warning')
+    else:
+        tx.status = 'approved'
+        tx.user.wallet_balance += tx.amount
+        db.session.commit()
+        flash(f'Approved top-up #{tx.id}. Added P{tx.amount:.2f} to {tx.user.name}\'s wallet (Ref: {tx.reference_number}).', 'success')
+    return redirect(request.referrer or url_for('admin_topups'))
+
+
+@app.route('/admin/topups/reject/<int:tx_id>', methods=['POST'])
+@login_required
+@admin_required
+def admin_topup_reject(tx_id):
+    tx = WalletTransaction.query.get(tx_id)
+    if not tx:
+        flash('Top-up request not found.', 'danger')
+    elif tx.status != 'pending':
+        flash('This top-up request has already been processed.', 'warning')
+    else:
+        tx.status = 'rejected'
+        db.session.commit()
+        flash(f'Rejected top-up #{tx.id} (Ref: {tx.reference_number}) for {tx.user.name}.', 'info')
+    return redirect(request.referrer or url_for('admin_topups'))
 
 
 @app.route('/admin/orders')
@@ -648,6 +728,7 @@ def admin_user_topup(user_id):
             amount=amount,
             provider='Admin Counter',
             reference_number=reference_number,
+            status='approved',
             created_at=datetime.utcnow().isoformat()
         ))
         db.session.commit()
