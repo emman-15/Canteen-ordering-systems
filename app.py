@@ -307,12 +307,12 @@ def logout():
 def menu():
     category_filter = request.args.get('category', '').strip()
     search_query = request.args.get('q', '').strip()
-    query = MenuItem.query.filter_by(available=True)
+    query = MenuItem.query
     if category_filter and category_filter != 'All':
         query = query.filter_by(category=category_filter)
     if search_query:
         query = query.filter(MenuItem.name.ilike(f'%{search_query}%'))
-    items = query.order_by(MenuItem.category, MenuItem.name).all()
+    items = query.order_by(MenuItem.available.desc(), MenuItem.category, MenuItem.name).all()
     all_categories = [c[0] for c in db.session.query(MenuItem.category).distinct().order_by(MenuItem.category).all()]
     return render_template('menu.html', items=items, categories=all_categories,
                            active_category=category_filter or 'All', search_query=search_query)
@@ -591,9 +591,15 @@ def admin_menu_add():
 def admin_menu_toggle(item_id):
     item = MenuItem.query.get(item_id)
     if item:
-        item.available = not item.available
+        status = request.form.get('status', '').strip().lower()
+        if status == 'available':
+            item.available = True
+        elif status == 'unavailable':
+            item.available = False
+        else:
+            item.available = not item.available
         db.session.commit()
-        flash(f'"{item.name}" is now {"Available" if item.available else "Hidden"}.', 'info')
+        flash(f'"{item.name}" is now {"Available" if item.available else "Not Available"}.', 'info')
     return redirect(url_for('admin_menu'))
 
 
