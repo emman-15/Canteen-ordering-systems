@@ -5,7 +5,7 @@
 <div class="row align-items-center mb-4">
   <div class="col-md-8">
     <h2 class="fw-bold mb-1">📊 Admin Operations Dashboard</h2>
-    <p class="text-muted mb-0">Live monitoring for online orders, kitchen workflow, wallet top-ups, and revenue.</p>
+    <p class="text-muted mb-0">Live monitoring for online orders, kitchen workflow, wallet top-up approvals, and revenue.</p>
   </div>
   <div class="col-md-4 text-md-end mt-2 mt-md-0">
     <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2 fs-6">
@@ -64,18 +64,18 @@
     </div>
   </div>
 
-  <!-- Wallet Top-Ups -->
+  <!-- Pending Top-Ups -->
   <div class="col-sm-6 col-lg">
     <div class="card shadow-sm border-0 h-100">
       <div class="card-body">
         <div class="d-flex justify-content-between align-items-center mb-2">
-          <span class="text-muted small fw-semibold text-uppercase">Wallet Top-Ups</span>
+          <span class="text-muted small fw-semibold text-uppercase">Pending Top-Ups</span>
           <div class="bg-info-subtle text-info rounded-circle p-2 d-inline-flex">
             <i class="bi bi-wallet2 fs-5"></i>
           </div>
         </div>
-        <h3 class="fw-bold mb-0 text-info">{{ total_topups }}</h3>
-        <small class="text-muted">₱{{ '%.2f'|format(total_topup_amount) }} loaded</small>
+        <h3 class="fw-bold mb-0 text-info">{{ pending_topups }}</h3>
+        <small class="text-muted">₱{{ '%.2f'|format(total_topup_amount) }} approved ({{ total_topups }} total)</small>
       </div>
     </div>
   </div>
@@ -152,12 +152,12 @@
     </div>
   </div>
 
-  <!-- Recent Wallet Top-Ups -->
+  <!-- Recent Wallet Top-Up Requests -->
   <div class="col-lg-6">
     <div class="card shadow-sm border-0 h-100">
       <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
-        <h5 class="mb-0 fw-bold"><i class="bi bi-wallet2 me-2 text-info"></i>Recent Wallet Top-Ups</h5>
-        <a href="{{ url_for('admin_users') }}" class="btn btn-outline-primary btn-sm">Manage Wallets</a>
+        <h5 class="mb-0 fw-bold"><i class="bi bi-wallet2 me-2 text-info"></i>Wallet Top-Up Requests</h5>
+        <a href="{{ url_for('admin_topups') }}" class="btn btn-outline-primary btn-sm">Manage All</a>
       </div>
       <div class="card-body p-0">
         <div class="table-responsive">
@@ -165,10 +165,10 @@
             <thead class="table-light small text-muted">
               <tr>
                 <th class="ps-3">Student</th>
-                <th>Method</th>
-                <th>Reference #</th>
+                <th>Ref #</th>
                 <th>Amount</th>
-                <th class="pe-3 text-end">Date</th>
+                <th>Status</th>
+                <th class="pe-3 text-end">Action</th>
               </tr>
             </thead>
             <tbody>
@@ -176,16 +176,41 @@
                 <tr>
                   <td class="ps-3">
                     <div class="fw-semibold">{{ tx.user.name }}</div>
-                    <small class="text-muted">{{ tx.user.email }}</small>
+                    <small class="text-muted">{{ tx.provider }}</small>
                   </td>
-                  <td><span class="badge bg-primary-subtle text-primary">{{ tx.provider }}</span></td>
                   <td class="font-monospace small fw-semibold">{{ tx.reference_number }}</td>
                   <td class="fw-bold text-success">₱{{ '%.2f'|format(tx.amount) }}</td>
-                  <td class="pe-3 text-end small text-muted">{{ tx.created_at[:16].replace('T', ' ') }}</td>
+                  <td>
+                    {% if tx.status == 'approved' %}
+                      <span class="badge bg-success-subtle text-success">Approved</span>
+                    {% elif tx.status == 'rejected' %}
+                      <span class="badge bg-danger-subtle text-danger">Rejected</span>
+                    {% else %}
+                      <span class="badge bg-warning-subtle text-warning-emphasis">Pending</span>
+                    {% endif %}
+                  </td>
+                  <td class="pe-3 text-end">
+                    {% if tx.status == 'pending' %}
+                      <div class="d-inline-flex gap-1">
+                        <form method="POST" action="{{ url_for('admin_topup_approve', tx_id=tx.id) }}">
+                          <button type="submit" class="btn btn-sm btn-success" title="Approve">
+                            <i class="bi bi-check-lg"></i>
+                          </button>
+                        </form>
+                        <form method="POST" action="{{ url_for('admin_topup_reject', tx_id=tx.id) }}">
+                          <button type="submit" class="btn btn-sm btn-outline-danger" title="Reject">
+                            <i class="bi bi-x-lg"></i>
+                          </button>
+                        </form>
+                      </div>
+                    {% else %}
+                      <span class="small text-muted">{{ tx.created_at[:10] }}</span>
+                    {% endif %}
+                  </td>
                 </tr>
               {% else %}
                 <tr>
-                  <td colspan="5" class="text-center py-4 text-muted">No wallet top-ups recorded yet.</td>
+                  <td colspan="5" class="text-center py-4 text-muted">No wallet top-up requests recorded yet.</td>
                 </tr>
               {% endfor %}
             </tbody>
