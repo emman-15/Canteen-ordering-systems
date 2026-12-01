@@ -79,7 +79,6 @@ class User(db.Model):
     phone = db.Column(db.String(50), nullable=True, default='')
     created_at = db.Column(db.String(50), nullable=False, default=lambda: datetime.utcnow().isoformat())
     orders = db.relationship('Order', backref='user', lazy=True, cascade='all, delete-orphan')
-    reservations = db.relationship('Reservation', backref='user', lazy=True, cascade='all, delete-orphan')
     wallet_transactions = db.relationship('WalletTransaction', backref='user', lazy=True, cascade='all, delete-orphan')
 
 
@@ -105,28 +104,10 @@ class MenuItem(db.Model):
     prep_time = db.Column(db.String(30), default='15 mins')
 
 
-class Reservation(db.Model):
-    __tablename__ = 'reservation'
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
-    customer_name = db.Column(db.String(120), nullable=False)
-    customer_phone = db.Column(db.String(50), nullable=False)
-    customer_email = db.Column(db.String(120), nullable=False)
-    reservation_date = db.Column(db.String(30), nullable=False)
-    reservation_time = db.Column(db.String(30), nullable=False)
-    party_size = db.Column(db.Integer, nullable=False, default=2)
-    table_preference = db.Column(db.String(60), default='Main Dining Hall')
-    special_notes = db.Column(db.Text, default='')
-    status = db.Column(db.String(30), default='pending')
-    created_at = db.Column(db.String(50), default=lambda: datetime.utcnow().isoformat())
-    orders = db.relationship('Order', backref='reservation', lazy=True)
-
-
 class Order(db.Model):
     __tablename__ = 'order'
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
-    reservation_id = db.Column(db.Integer, db.ForeignKey('reservation.id'), nullable=True)
     order_type = db.Column(db.String(30), default='pickup')
     total = db.Column(db.Float, nullable=False, default=0.0)
     payment_method = db.Column(db.String(30), default='wallet')
@@ -284,11 +265,11 @@ def register():
         db.session.add(User(
             name=name, email=email,
             password_hash=generate_password_hash(password),
-            role='user', wallet_balance=100.0, phone=phone,
+            role='user', wallet_balance=0.0, phone=phone,
             created_at=datetime.utcnow().isoformat()
         ))
         db.session.commit()
-        flash('Account created with P100 welcome balance! Please log in.', 'success')
+        flash('Account created successfully! Please log in.', 'success')
         return redirect(url_for('login'))
     return render_template('register.html')
 
@@ -407,8 +388,6 @@ def checkout():
     pickup_time = request.form.get('pickup_time', 'ASAP').strip() or 'ASAP'
     payment_method = request.form.get('payment_method', 'wallet')
     special_instructions = request.form.get('special_instructions', '').strip()
-    reservation_id_raw = request.form.get('reservation_id')
-    reservation_id = int(reservation_id_raw) if reservation_id_raw and reservation_id_raw.isdigit() else None
     total = 0.0
     order_items_to_create = []
     for item_id_str, qty in cart_data.items():
@@ -430,7 +409,7 @@ def checkout():
     elif payment_method == 'cash':
         payment_status = 'pending'
     new_order = Order(
-        user_id=user.id, reservation_id=reservation_id, order_type=order_type,
+        user_id=user.id, order_type=order_type,
         total=total, payment_method=payment_method, payment_status=payment_status,
         status='pending', pickup_time=pickup_time, special_instructions=special_instructions,
         created_at=datetime.utcnow().isoformat()
