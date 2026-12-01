@@ -1,10 +1,10 @@
 {% extends 'base.html' %}
-{% block title %}Manage Menu - Canteen Hub Admin{% endblock %}
+{% block title %}Manage Menu - CMDI Canteen Portal Admin{% endblock %}
 
 {% block content %}
 <div class="row align-items-center mb-4">
   <div class="col-md-8">
-    <h2 class="fw-bold mb-1">≡ƒ¢á∩╕Å Manage Food Menu</h2>
+    <h2 class="fw-bold mb-1">🛠️ Manage Food Menu</h2>
     <p class="text-muted mb-0">Add new canteen dishes, adjust prices, edit descriptions, and toggle item availability.</p>
   </div>
 </div>
@@ -37,13 +37,13 @@
         </div>
 
         <div class="col-md-2">
-          <label class="form-label fw-semibold">Price (Γé▒)</label>
+          <label class="form-label fw-semibold">Price (₱)</label>
           <input type="number" step="0.01" min="1" name="price" class="form-control" placeholder="65.00" required>
         </div>
 
         <div class="col-md-2">
           <label class="form-label fw-semibold">Icon / Emoji</label>
-          <input type="text" name="image_url" class="form-control" placeholder="≡ƒìù, ≡ƒì│, ≡ƒì╣, ≡ƒì¿">
+          <input type="text" name="image_url" class="form-control" placeholder="🍗, 🍳, 🍹, 🍨">
         </div>
 
         <div class="col-md-9">
@@ -89,7 +89,7 @@
           {% for item in items %}
             <tr>
               <td class="ps-3 text-center fs-4">
-                {{ item.image_url if item.image_url else '≡ƒì▓' }}
+                {{ item.image_url if item.image_url else '🍲' }}
               </td>
               <td>
                 <div class="fw-bold">{{ item.name }}</div>
@@ -98,7 +98,7 @@
               <td>
                 <span class="badge bg-secondary-subtle text-secondary border">{{ item.category }}</span>
               </td>
-              <td class="fw-bold text-success fs-6">Γé▒{{ '%.2f'|format(item.price) }}</td>
+              <td class="fw-bold text-success fs-6">₱{{ '%.2f'|format(item.price) }}</td>
               <td class="small text-muted">{{ item.prep_time or '15 mins' }}</td>
               <td>
                 {% if item.available %}
