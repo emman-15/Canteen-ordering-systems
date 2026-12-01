@@ -5,7 +5,7 @@
 <div class="row mb-4">
   <div class="col-12">
     <h2 class="fw-bold mb-1">💳 Cashless Student Wallet</h2>
-    <p class="text-muted">Top up your balance by selecting your payment channel and entering your payment reference number.</p>
+    <p class="text-muted">Submit a top-up request with your payment reference number. Funds are added once approved by the canteen admin.</p>
   </div>
 </div>
 
@@ -37,26 +37,26 @@
       <div class="d-flex gap-3 align-items-start">
         <i class="bi bi-shield-check text-success fs-3"></i>
         <div>
-          <h6 class="fw-bold mb-1">Reference Number Required</h6>
+          <h6 class="fw-bold mb-1">Admin Approval Required</h6>
           <p class="small text-muted mb-0">
-            Enter your GCash, Maya, or Bank/Card transaction reference number before submitting your top-up. Each reference number can only be used once.
+            Enter your GCash, Maya, or Bank/Card payment reference number when submitting a top-up request. The requested amount will be credited to your balance once verified and approved by the admin.
           </p>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Top-Up Card -->
+  <!-- Top-Up Request Card -->
   <div class="col-lg-6">
     <div class="card shadow-sm border-0">
       <div class="card-header bg-white py-3">
-        <h5 class="mb-0 fw-bold"><i class="bi bi-plus-circle text-success me-2"></i>Reload Funds</h5>
+        <h5 class="mb-0 fw-bold"><i class="bi bi-plus-circle text-success me-2"></i>Request Top-Up</h5>
       </div>
       <div class="card-body p-4">
         <form method="POST" action="{{ url_for('wallet') }}">
           <!-- Payment Method -->
           <div class="mb-3">
-            <label class="form-label fw-bold">1. Select Reload Source</label>
+            <label class="form-label fw-bold">1. Select Payment Method</label>
             <div class="row g-2">
               <div class="col-4">
                 <input type="radio" class="btn-check" name="provider" id="provGcash" value="GCash" checked>
@@ -118,7 +118,7 @@
           </div>
 
           <button type="submit" class="btn btn-success btn-lg w-100 py-3 fw-bold shadow-sm">
-            <i class="bi bi-check2-circle me-1"></i> Submit Top-Up
+            <i class="bi bi-send-check me-1"></i> Submit Top-Up Request
           </button>
         </form>
       </div>
@@ -131,7 +131,7 @@
   <div class="col-lg-11">
     <div class="card shadow-sm border-0">
       <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
-        <h5 class="mb-0 fw-bold"><i class="bi bi-clock-history text-primary me-2"></i>Top-Up History</h5>
+        <h5 class="mb-0 fw-bold"><i class="bi bi-clock-history text-primary me-2"></i>Top-Up Request History</h5>
         <span class="badge bg-secondary-subtle text-secondary border">{{ transactions|length }} Record(s)</span>
       </div>
       <div class="card-body p-0">
@@ -142,6 +142,7 @@
                 <th class="ps-4">Date &amp; Time</th>
                 <th>Payment Method</th>
                 <th>Reference Number</th>
+                <th>Status</th>
                 <th class="pe-4 text-end">Amount</th>
               </tr>
             </thead>
@@ -151,11 +152,22 @@
                   <td class="ps-4 small text-muted">{{ tx.created_at[:16].replace('T', ' ') }}</td>
                   <td><span class="badge bg-primary-subtle text-primary border border-primary-subtle">{{ tx.provider }}</span></td>
                   <td class="fw-semibold font-monospace">{{ tx.reference_number }}</td>
-                  <td class="pe-4 text-end fw-bold text-success">+₱{{ '%.2f'|format(tx.amount) }}</td>
+                  <td>
+                    {% if tx.status == 'approved' %}
+                      <span class="badge bg-success-subtle text-success border border-success-subtle">Approved</span>
+                    {% elif tx.status == 'rejected' %}
+                      <span class="badge bg-danger-subtle text-danger border border-danger-subtle">Rejected</span>
+                    {% else %}
+                      <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Pending Approval</span>
+                    {% endif %}
+                  </td>
+                  <td class="pe-4 text-end fw-bold {% if tx.status == 'approved' %}text-success{% elif tx.status == 'rejected' %}text-muted text-decoration-line-through{% else %}text-warning-emphasis{% endif %}">
+                    {% if tx.status == 'approved' %}+{% endif %}₱{{ '%.2f'|format(tx.amount) }}
+                  </td>
                 </tr>
               {% else %}
                 <tr>
-                  <td colspan="4" class="text-center py-4 text-muted">No top-up transactions recorded yet.</td>
+                  <td colspan="5" class="text-center py-4 text-muted">No top-up requests submitted yet.</td>
                 </tr>
               {% endfor %}
             </tbody>
