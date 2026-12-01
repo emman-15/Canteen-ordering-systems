@@ -1,47 +1,52 @@
 {% extends 'base.html' %}
-{% block title %}Cashless Wallet - Canteen Hub{% endblock %}
+{% block title %}Cashless Wallet - CMDI Canteen Portal{% endblock %}
 
 {% block content %}
 <div class="row mb-4">
   <div class="col-12">
     <h2 class="fw-bold mb-1">💳 Cashless Student Wallet</h2>
-    <p class="text-muted">Top up your balance instantly using GCash, Maya, or cards for lightning-fast 1-click food checkout.</p>
+    <p class="text-muted">Top up your balance by selecting your payment channel and entering your payment reference number.</p>
   </div>
 </div>
 
 <div class="row g-4 justify-content-center">
+  <!-- Balance Display Card -->
   <div class="col-lg-5">
     <div class="wallet-card mb-4 position-relative overflow-hidden">
       <div class="d-flex justify-content-between align-items-center mb-4">
         <div>
-          <span class="text-white-50 text-uppercase small">Canteen Pay Card</span>
+          <span class="text-white-50 text-uppercase small letter-spacing">Canteen Pay Card</span>
           <h5 class="fw-bold mb-0 text-white">{{ current_user.name }}</h5>
         </div>
         <i class="bi bi-wifi fs-2 text-white-50"></i>
       </div>
+
       <div class="my-4">
         <span class="text-white-50 small d-block">Available Balance</span>
         <div class="display-5 fw-bold text-white">₱{{ '%.2f'|format(current_user.wallet_balance) }}</div>
       </div>
+
       <div class="d-flex justify-content-between align-items-end text-white-50 small">
         <span>Account: {{ current_user.email }}</span>
         <span class="badge bg-white text-success fw-bold px-2 py-1">ACTIVE</span>
       </div>
     </div>
 
+    <!-- Quick Info Notice -->
     <div class="card border-0 bg-light p-3 rounded-3 shadow-sm">
       <div class="d-flex gap-3 align-items-start">
         <i class="bi bi-shield-check text-success fs-3"></i>
         <div>
-          <h6 class="fw-bold mb-1">Instant Cashless Payments</h6>
+          <h6 class="fw-bold mb-1">Reference Number Required</h6>
           <p class="small text-muted mb-0">
-            Use your wallet balance to pre-order food ahead of rush hour. If you cancel a pending order, funds are instantly refunded back to your wallet.
+            Enter your GCash, Maya, or Bank/Card transaction reference number before submitting your top-up. Each reference number can only be used once.
           </p>
         </div>
       </div>
     </div>
   </div>
 
+  <!-- Top-Up Card -->
   <div class="col-lg-6">
     <div class="card shadow-sm border-0">
       <div class="card-header bg-white py-3">
@@ -49,8 +54,9 @@
       </div>
       <div class="card-body p-4">
         <form method="POST" action="{{ url_for('wallet') }}">
+          <!-- Payment Method -->
           <div class="mb-3">
-            <label class="form-label fw-bold">Select Reload Source</label>
+            <label class="form-label fw-bold">1. Select Reload Source</label>
             <div class="row g-2">
               <div class="col-4">
                 <input type="radio" class="btn-check" name="provider" id="provGcash" value="GCash" checked>
@@ -76,8 +82,9 @@
             </div>
           </div>
 
+          <!-- Preset Amount Chips -->
           <div class="mb-3">
-            <label class="form-label fw-bold">Quick Amounts</label>
+            <label class="form-label fw-bold">2. Quick Amounts</label>
             <div class="d-flex flex-wrap gap-2">
               <button type="button" class="btn btn-outline-success btn-sm px-3 rounded-pill fw-bold" onclick="setAmount(50)">+₱50</button>
               <button type="button" class="btn btn-outline-success btn-sm px-3 rounded-pill fw-bold" onclick="setAmount(100)">+₱100</button>
@@ -87,8 +94,9 @@
             </div>
           </div>
 
-          <div class="mb-4">
-            <label class="form-label fw-bold">Top-Up Amount (₱)</label>
+          <!-- Custom Amount Input -->
+          <div class="mb-3">
+            <label for="amountInput" class="form-label fw-bold">3. Top-Up Amount (₱)</label>
             <div class="input-group input-group-lg">
               <span class="input-group-text bg-white fw-bold">₱</span>
               <input type="number" step="0.01" min="1" max="10000" name="amount" id="amountInput" class="form-control" placeholder="0.00" required value="100.00">
@@ -96,10 +104,63 @@
             <div class="form-text small">Enter amount from ₱1.00 to ₱10,000.00.</div>
           </div>
 
+          <!-- Reference Number Input -->
+          <div class="mb-4">
+            <label for="referenceInput" class="form-label fw-bold">
+              4. Reference Number <span class="text-danger">*</span>
+            </label>
+            <div class="input-group input-group-lg">
+              <span class="input-group-text bg-white"><i class="bi bi-hash text-primary"></i></span>
+              <input type="text" name="reference_number" id="referenceInput" class="form-control"
+                     placeholder="e.g. 1002345678912" minlength="4" maxlength="50" required>
+            </div>
+            <div class="form-text small">Required: Enter the exact reference number from your GCash, Maya, or Bank receipt.</div>
+          </div>
+
           <button type="submit" class="btn btn-success btn-lg w-100 py-3 fw-bold shadow-sm">
-            <i class="bi bi-lightning-charge-fill me-1"></i> Load Funds Now
+            <i class="bi bi-check2-circle me-1"></i> Submit Top-Up
           </button>
         </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Top-Up Transaction History -->
+<div class="row mt-4 justify-content-center">
+  <div class="col-lg-11">
+    <div class="card shadow-sm border-0">
+      <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+        <h5 class="mb-0 fw-bold"><i class="bi bi-clock-history text-primary me-2"></i>Top-Up History</h5>
+        <span class="badge bg-secondary-subtle text-secondary border">{{ transactions|length }} Record(s)</span>
+      </div>
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0">
+            <thead>
+              <tr>
+                <th class="ps-4">Date &amp; Time</th>
+                <th>Payment Method</th>
+                <th>Reference Number</th>
+                <th class="pe-4 text-end">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for tx in transactions %}
+                <tr>
+                  <td class="ps-4 small text-muted">{{ tx.created_at[:16].replace('T', ' ') }}</td>
+                  <td><span class="badge bg-primary-subtle text-primary border border-primary-subtle">{{ tx.provider }}</span></td>
+                  <td class="fw-semibold font-monospace">{{ tx.reference_number }}</td>
+                  <td class="pe-4 text-end fw-bold text-success">+₱{{ '%.2f'|format(tx.amount) }}</td>
+                </tr>
+              {% else %}
+                <tr>
+                  <td colspan="4" class="text-center py-4 text-muted">No top-up transactions recorded yet.</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   </div>
