@@ -69,7 +69,7 @@
 <!-- Current Menu Table -->
 <div class="card shadow-sm border-0">
   <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
-    <h5 class="mb-0 fw-bold"><i class="bi bi-list-stars text-success me-2"></i>Active Menu Items ({{ items|length }})</h5>
+    <h5 class="mb-0 fw-bold"><i class="bi bi-list-stars text-success me-2"></i>All Menu Items ({{ items|length }})</h5>
   </div>
   <div class="card-body p-0">
     <div class="table-responsive">
@@ -104,18 +104,25 @@
                 {% if item.available %}
                   <span class="badge bg-success-subtle text-success border border-success-subtle">Available</span>
                 {% else %}
-                  <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle">Hidden</span>
+                  <span class="badge bg-danger-subtle text-danger border border-danger-subtle">Not Available</span>
                 {% endif %}
               </td>
               <td class="pe-3 text-end">
-                <div class="d-inline-flex gap-2">
-                  <form method="POST" action="{{ url_for('admin_menu_toggle', item_id=item.id) }}">
-                    <button type="submit" class="btn btn-sm {% if item.available %}btn-outline-warning{% else %}btn-outline-success{% endif %}">
-                      {{ 'Hide' if item.available else 'Show' }}
+                <div class="d-inline-flex gap-2 align-items-center">
+                  <form method="POST" action="{{ url_for('admin_menu_toggle', item_id=item.id) }}" class="d-inline-flex gap-1">
+                    <button type="submit" name="status" value="available"
+                            class="btn btn-sm {% if item.available %}btn-success{% else %}btn-outline-success{% endif %}"
+                            {% if item.available %}disabled{% endif %}>
+                      Available
+                    </button>
+                    <button type="submit" name="status" value="unavailable"
+                            class="btn btn-sm {% if not item.available %}btn-danger{% else %}btn-outline-danger{% endif %}"
+                            {% if not item.available %}disabled{% endif %}>
+                      Not Available
                     </button>
                   </form>
                   <form method="POST" action="{{ url_for('admin_menu_delete', item_id=item.id) }}" onsubmit="return confirm('Delete this menu item completely?');">
-                    <button type="submit" class="btn btn-sm btn-outline-danger">
+                    <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete item">
                       <i class="bi bi-trash3"></i>
                     </button>
                   </form>
