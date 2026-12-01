@@ -1,165 +1,229 @@
 {% extends 'base.html' %}
-
-{% block title %}Shopping Cart - CMDI Canteen{% endblock %}
+{% block title %}Shopping Cart &amp; Checkout - CMDI Canteen Portal{% endblock %}
 
 {% block content %}
-<h3 class="fw-bold mb-4" style="color: var(--cmdi-blue);"><i class="fa-solid fa-cart-shopping me-2 text-warning"></i>Your Order Tray</h3>
-
-{% if cart_items %}
-<div class="row g-4">
-    <!-- ITEMS LIST -->
-    <div class="col-lg-7">
-        <div class="card card-custom p-4 shadow-sm">
-            <div class="table-responsive">
-                <table class="table align-middle">
-                    <thead>
-                        <tr class="text-muted small">
-                            <th>Dish</th>
-                            <th>Price</th>
-                            <th class="text-center">Quantity</th>
-                            <th class="text-end">Subtotal</th>
-                            <th></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for row in cart_items %}
-                        <tr>
-                            <td>
-                                <div class="d-flex align-items-center gap-3">
-                                    <img src="{{ row.item.image_url }}" alt="{{ row.item.name }}" class="rounded" style="width: 55px; height: 55px; object-fit: cover;">
-                                    <div>
-                                        <h6 class="fw-bold mb-0" style="color: var(--cmdi-blue);">{{ row.item.name }}</h6>
-                                        <span class="badge bg-light text-muted border">{{ row.item.category }}</span>
-                                    </div>
-                                </div>
-                            </td>
-                            <td>₱{{ '%.2f'|format(row.item.price) }}</td>
-                            <td class="text-center">
-                                <div class="d-inline-flex align-items-center gap-1 border rounded-pill p-1 bg-light">
-                                    <form method="POST" action="{{ url_for('update_cart_quantity', item_id=row.item.id, action='decrease') }}" class="d-inline">
-                                        <button type="submit" class="btn btn-sm btn-light rounded-circle fw-bold px-2 py-0 border-0">-</button>
-                                    </form>
-                                    <span class="fw-bold px-2">{{ row.quantity }}</span>
-                                    <form method="POST" action="{{ url_for('update_cart_quantity', item_id=row.item.id, action='increase') }}" class="d-inline">
-                                        <button type="submit" class="btn btn-sm btn-light rounded-circle fw-bold px-2 py-0 border-0">+</button>
-                                    </form>
-                                </div>
-                            </td>
-                            <td class="text-end fw-bold" style="color: var(--cmdi-orange);">₱{{ '%.2f'|format(row.subtotal) }}</td>
-                            <td class="text-end">
-                                <form method="POST" action="{{ url_for('remove_from_cart', item_id=row.item.id) }}">
-                                    <button type="submit" class="btn btn-sm text-danger border-0"><i class="fa-solid fa-trash-can"></i></button>
-                                </form>
-                            </td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-            <div class="d-flex justify-content-between align-items-center mt-3 pt-3 border-top">
-                <a href="{{ url_for('menu') }}" class="btn btn-outline-secondary rounded-pill px-3">
-                    <i class="fa-solid fa-arrow-left me-1"></i> Add More Food
-                </a>
-            </div>
-        </div>
-    </div>
-
-    <!-- CHECKOUT & DELIVERY SUMMARY -->
-    <div class="col-lg-5">
-        <div class="card card-custom p-4 shadow-sm">
-            <h5 class="fw-bold mb-3" style="color: var(--cmdi-blue);">Order & Delivery Options</h5>
-            
-            <form method="POST" action="{{ url_for('checkout') }}">
-                <!-- SERVICE TYPE SELECTOR -->
-                <div class="mb-3">
-                    <label class="form-label fw-semibold small">Choose How to Receive Your Order</label>
-                    <select name="order_type" id="orderTypeSelect" class="form-select" onchange="toggleDeliveryFields()">
-                        <option value="delivery">🛵 Campus Delivery (Avoid lines - Direct to Room)</option>
-                        <option value="takeout">🥡 Counter Pickup / Takeout</option>
-                        <option value="dine-in">🍽️ Dine-in (Eat at Canteen)</option>
-                    </select>
-                </div>
-
-                <!-- DYNAMIC CAMPUS DELIVERY FIELDS -->
-                <div id="deliveryFields" class="p-3 mb-3 border rounded bg-light border-warning">
-                    <div class="d-flex align-items-center gap-2 mb-2 text-warning">
-                        <i class="fa-solid fa-motorcycle"></i>
-                        <span class="fw-bold small text-dark">Campus Drop-off Details</span>
-                    </div>
-
-                    <div class="mb-2">
-                        <label class="form-label small fw-semibold">Building & Room Number <span class="text-danger">*</span></label>
-                        <input type="text" name="delivery_address" id="deliveryAddress" class="form-control form-control-sm" placeholder="e.g. Building B - Room 204 / Faculty Office">
-                    </div>
-
-                    <div class="mb-2">
-                        <label class="form-label small fw-semibold">Contact Phone Number <span class="text-danger">*</span></label>
-                        <input type="text" name="contact_number" id="contactNumber" class="form-control form-control-sm" placeholder="e.g. 0917-123-4567">
-                    </div>
-
-                    <div class="mb-0">
-                        <label class="form-label small fw-semibold">Special Delivery Note (Optional)</label>
-                        <input type="text" name="delivery_notes" class="form-control form-control-sm" placeholder="e.g. Call upon arriving at ground floor">
-                    </div>
-                </div>
-
-                <!-- PAYMENT METHOD -->
-                <div class="mb-3">
-                    <label class="form-label fw-semibold small">Payment Method</label>
-                    <div class="form-check p-3 border rounded mb-2">
-                        <input class="form-check-input" type="radio" name="payment_method" value="wallet" id="pay_wallet" checked>
-                        <label class="form-check-label d-flex justify-content-between w-100" for="pay_wallet">
-                            <span><i class="fa-solid fa-wallet text-warning me-1"></i> In-App Wallet</span>
-                            <span class="badge bg-light text-dark border">₱{{ '%.2f'|format(current_user.wallet_balance) }}</span>
-                        </label>
-                    </div>
-                    <div class="form-check p-3 border rounded">
-                        <input class="form-check-input" type="radio" name="payment_method" value="cash_on_delivery" id="pay_cash">
-                        <label class="form-check-label" for="pay_cash">
-                            <i class="fa-solid fa-hand-holding-dollar text-success me-1"></i> Cash on Delivery / Pickup
-                        </label>
-                    </div>
-                </div>
-
-                <div class="d-flex justify-content-between mb-2">
-                    <span class="text-muted">Total Amount:</span>
-                    <span class="fs-4 fw-bold" style="color: var(--cmdi-orange);">₱{{ '%.2f'|format(total) }}</span>
-                </div>
-
-                <button type="submit" class="btn btn-cmdi-orange w-100 py-3 rounded-pill fw-bold shadow mt-2">
-                    <i class="fa-solid fa-check me-2"></i> Confirm & Place Order
-                </button>
-            </form>
-        </div>
-    </div>
+<div class="row mb-4">
+  <div class="col-12">
+    <h2 class="fw-bold mb-1">🛒 Review Your Order</h2>
+    <p class="text-muted">Select pickup or dine-in, choose your preferred payment method, and complete your order.</p>
+  </div>
 </div>
 
-<script>
-function toggleDeliveryFields() {
-    const orderType = document.getElementById('orderTypeSelect').value;
-    const deliveryBox = document.getElementById('deliveryFields');
-    const addrInput = document.getElementById('deliveryAddress');
-    const phoneInput = document.getElementById('contactNumber');
+{% if line_items %}
+<div class="row g-4">
+  <!-- Left Column: Cart Items -->
+  <div class="col-lg-7">
+    <div class="card shadow-sm mb-4">
+      <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+        <h5 class="mb-0 fw-bold"><i class="bi bi-basket me-2 text-success"></i>Order Items</h5>
+        <span class="badge bg-success-subtle text-success">{{ line_items|length }} Unique Item(s)</span>
+      </div>
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th class="ps-4">Item</th>
+                <th>Price</th>
+                <th style="width: 140px;">Quantity</th>
+                <th>Subtotal</th>
+                <th class="pe-4 text-end">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for li in line_items %}
+              <tr>
+                <td class="ps-4">
+                  <div class="d-flex align-items-center gap-2">
+                    <span class="fs-4">{{ li.item.image_url if li.item.image_url else '🍲' }}</span>
+                    <div>
+                      <div class="fw-bold">{{ li.item.name }}</div>
+                      <small class="text-muted">{{ li.item.category }}</small>
+                    </div>
+                  </div>
+                </td>
+                <td class="fw-semibold">₱{{ '%.2f'|format(li.item.price) }}</td>
+                <td>
+                  <form method="POST" action="{{ url_for('update_cart', item_id=li.item.id) }}" class="d-flex align-items-center gap-1">
+                    <input type="number" name="qty" value="{{ li.qty }}" min="1" max="50" class="form-control form-control-sm text-center" style="max-width: 65px;">
+                    <button type="submit" class="btn btn-sm btn-outline-secondary" title="Update Quantity">
+                      <i class="bi bi-arrow-repeat"></i>
+                    </button>
+                  </form>
+                </td>
+                <td class="fw-bold text-success">₱{{ '%.2f'|format(li.subtotal) }}</td>
+                <td class="pe-4 text-end">
+                  <form method="POST" action="{{ url_for('remove_from_cart', item_id=li.item.id) }}">
+                    <button type="submit" class="btn btn-sm btn-outline-danger border-0" title="Remove item">
+                      <i class="bi bi-trash3"></i>
+                    </button>
+                  </form>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card-footer bg-white py-3 ps-4 d-flex justify-content-between align-items-center">
+        <a href="{{ url_for('menu') }}" class="btn btn-outline-secondary btn-sm">
+          <i class="bi bi-arrow-left me-1"></i> Add More Items
+        </a>
+        <div class="fs-5">
+          <span class="text-muted">Subtotal:</span>
+          <span class="fw-bold text-success ms-2">₱{{ '%.2f'|format(total) }}</span>
+        </div>
+      </div>
+    </div>
+  </div>
 
-    if (orderType === 'delivery') {
-        deliveryBox.style.display = 'block';
-        addrInput.required = true;
-    } else {
-        deliveryBox.style.display = 'none';
-        addrInput.required = false;
-    }
-}
-// Run on initial load
-toggleDeliveryFields();
-</script>
+  <!-- Right Column: Checkout Options & Payment -->
+  <div class="col-lg-5">
+    <div class="card shadow-sm border-0 sticky-top" style="top: 85px;">
+      <div class="card-header bg-success text-white py-3">
+        <h5 class="mb-0 fw-bold"><i class="bi bi-credit-card-2-front me-2"></i>Checkout &amp; Options</h5>
+      </div>
+      <div class="card-body p-4">
+        <form method="POST" action="{{ url_for('checkout') }}" id="checkoutForm">
+          <!-- 1. Order Type Selection -->
+          <div class="mb-3">
+            <label class="form-label fw-bold">1. Order Type</label>
+            <div class="row g-2">
+              <div class="col-6">
+                <input type="radio" class="btn-check" name="order_type" id="typePickup" value="pickup" checked onchange="toggleOrderType()">
+                <label class="btn btn-outline-success w-100 py-2 d-flex flex-column align-items-center" for="typePickup">
+                  <i class="bi bi-bag-check fs-4 mb-1"></i>
+                  <span>🥡 Takeout / Pickup</span>
+                </label>
+              </div>
+              <div class="col-6">
+                <input type="radio" class="btn-check" name="order_type" id="typeDineIn" value="dine_in" onchange="toggleOrderType()">
+                <label class="btn btn-outline-success w-100 py-2 d-flex flex-column align-items-center" for="typeDineIn">
+                  <i class="bi bi-shop-window fs-4 mb-1"></i>
+                  <span>🪑 Dine-in</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. Pickup / Serving Time -->
+          <div class="mb-3">
+            <label class="form-label fw-bold" id="timeLabel">2. Preferred Pickup Time</label>
+            <div class="input-group">
+              <span class="input-group-text bg-white"><i class="bi bi-clock"></i></span>
+              <input type="text" name="pickup_time" class="form-control" placeholder="e.g. ASAP (15 mins), 12:30 PM, or 1:00 PM" required value="ASAP">
+            </div>
+            <div class="form-text small">Tell kitchen staff when you want your meal ready.</div>
+          </div>
+
+          <!-- 3. Special Instructions -->
+          <div class="mb-3">
+            <label class="form-label fw-bold">3. Cooking Instructions (Optional)</label>
+            <input type="text" name="special_instructions" class="form-control" placeholder="e.g. Less spicy, extra calamansi, no onions">
+          </div>
+
+          <!-- 4. Payment Method -->
+          <div class="mb-4">
+            <label class="form-label fw-bold">4. Select Payment Method</label>
+
+            <!-- In-App Wallet Option -->
+            <div class="form-check p-3 border rounded-3 mb-2 bg-light d-flex align-items-center justify-content-between">
+              <div>
+                <input class="form-check-input" type="radio" name="payment_method" id="payWallet" value="wallet" checked>
+                <label class="form-check-label ms-2 fw-semibold" for="payWallet">
+                  <i class="bi bi-wallet2 text-success me-1"></i> In-App Wallet Balance
+                </label>
+              </div>
+              <div class="text-end">
+                <span class="badge {% if current_user.wallet_balance >= total %}bg-success{% else %}bg-danger{% endif %}">
+                  ₱{{ '%.2f'|format(current_user.wallet_balance) }} available
+                </span>
+              </div>
+            </div>
+
+            <!-- GCash -->
+            <div class="form-check p-3 border rounded-3 mb-2 d-flex align-items-center justify-content-between">
+              <div>
+                <input class="form-check-input" type="radio" name="payment_method" id="payGcash" value="gcash">
+                <label class="form-check-label ms-2 fw-semibold" for="payGcash">
+                  <i class="bi bi-phone text-primary me-1"></i> GCash (Instant Cashless)
+                </label>
+              </div>
+              <span class="badge bg-primary-subtle text-primary">E-Wallet</span>
+            </div>
+
+            <!-- Maya -->
+            <div class="form-check p-3 border rounded-3 mb-2 d-flex align-items-center justify-content-between">
+              <div>
+                <input class="form-check-input" type="radio" name="payment_method" id="payMaya" value="maya">
+                <label class="form-check-label ms-2 fw-semibold" for="payMaya">
+                  <i class="bi bi-credit-card-2-back text-info me-1"></i> Maya (Instant Cashless)
+                </label>
+              </div>
+              <span class="badge bg-info-subtle text-info">E-Wallet</span>
+            </div>
+
+            <!-- Cash on Pickup -->
+            <div class="form-check p-3 border rounded-3 d-flex align-items-center justify-content-between">
+              <div>
+                <input class="form-check-input" type="radio" name="payment_method" id="payCash" value="cash">
+                <label class="form-check-label ms-2 fw-semibold" for="payCash">
+                  <i class="bi bi-cash-stack text-warning me-1"></i> Cash on Pickup / Counter
+                </label>
+              </div>
+              <span class="badge bg-secondary-subtle text-secondary">Pay at counter</span>
+            </div>
+          </div>
+
+          <!-- Total Summary Box -->
+          <div class="p-3 bg-light rounded-3 mb-3">
+            <div class="d-flex justify-content-between mb-1">
+              <span class="text-muted">Item Subtotal:</span>
+              <span class="fw-semibold">₱{{ '%.2f'|format(total) }}</span>
+            </div>
+            <div class="d-flex justify-content-between mb-2">
+              <span class="text-muted">Service &amp; Packaging:</span>
+              <span class="text-success fw-bold">FREE</span>
+            </div>
+            <hr class="my-2">
+            <div class="d-flex justify-content-between align-items-center">
+              <span class="fw-bold fs-5">Grand Total:</span>
+              <span class="fw-bold fs-4 text-success">₱{{ '%.2f'|format(total) }}</span>
+            </div>
+          </div>
+
+          <!-- Checkout Submit Button -->
+          <button type="submit" class="btn btn-success btn-lg w-100 py-3 fw-bold shadow-sm">
+            <i class="bi bi-check2-circle me-1"></i> Confirm &amp; Place Order
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
 {% else %}
-<div class="text-center py-5">
-    <i class="fa-solid fa-cart-shopping fa-3x text-muted mb-3"></i>
-    <h4 class="text-muted">Your order tray is currently empty.</h4>
-    <p class="text-muted">Explore our delicious meals and add your favorites to get started!</p>
-    <a href="{{ url_for('menu') }}" class="btn btn-cmdi-orange rounded-pill px-4 mt-2">
-        <i class="fa-solid fa-bowl-food me-1"></i> Browse Food Menu
+<!-- Empty Cart State -->
+<div class="card p-5 text-center shadow-sm">
+  <div class="display-1 text-muted mb-3">🛒</div>
+  <h3 class="fw-bold">Your cart is empty</h3>
+  <p class="text-muted mb-4">You haven't added any items to your tray yet. Check out our fresh canteen specials!</p>
+  <div>
+    <a href="{{ url_for('menu') }}" class="btn btn-success btn-lg px-4 shadow-sm">
+      <i class="bi bi-book me-1"></i> Browse Today's Menu
     </a>
+  </div>
 </div>
 {% endif %}
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+function toggleOrderType() {
+  const isDineIn = document.getElementById('typeDineIn').checked;
+  const timeLabel = document.getElementById('timeLabel');
+  timeLabel.innerText = isDineIn ? "2. Preferred Dine-In / Serving Time" : "2. Preferred Pickup Time";
+}
+</script>
 {% endblock %}
