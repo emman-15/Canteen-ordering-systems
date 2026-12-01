@@ -32,12 +32,10 @@
             {% if current_user.role == 'admin' %}
               <li class="nav-item"><a class="nav-link" href="{{ url_for('admin_dashboard') }}"><i class="bi bi-speedometer2 me-1"></i>Dashboard</a></li>
               <li class="nav-item"><a class="nav-link" href="{{ url_for('admin_orders') }}"><i class="bi bi-box-seam me-1"></i>Orders</a></li>
-              <li class="nav-item"><a class="nav-link" href="{{ url_for('admin_reservations') }}"><i class="bi bi-calendar2-check me-1"></i>Reservations</a></li>
               <li class="nav-item"><a class="nav-link" href="{{ url_for('admin_menu') }}"><i class="bi bi-card-list me-1"></i>Menu Items</a></li>
               <li class="nav-item"><a class="nav-link" href="{{ url_for('admin_users') }}"><i class="bi bi-people me-1"></i>Students</a></li>
             {% else %}
               <li class="nav-item"><a class="nav-link" href="{{ url_for('menu') }}"><i class="bi bi-book me-1"></i>Food Menu</a></li>
-              <li class="nav-item"><a class="nav-link" href="{{ url_for('reservations') }}"><i class="bi bi-calendar-event me-1"></i>Book a Table</a></li>
               <li class="nav-item">
                 <a class="nav-link position-relative" href="{{ url_for('cart') }}">
                   <i class="bi bi-cart3 me-1"></i>Cart
@@ -75,7 +73,6 @@
                 {% if current_user.role == 'user' %}
                   <li><a class="dropdown-item py-2" href="{{ url_for('wallet') }}"><i class="bi bi-wallet me-2 text-warning"></i>Wallet: ₱{{ '%.2f'|format(current_user.wallet_balance) }}</a></li>
                   <li><a class="dropdown-item py-2" href="{{ url_for('orders') }}"><i class="bi bi-receipt me-2 text-primary"></i>My Orders</a></li>
-                  <li><a class="dropdown-item py-2" href="{{ url_for('reservations') }}"><i class="bi bi-calendar-check me-2 text-success"></i>My Reservations</a></li>
                 {% else %}
                   <li><a class="dropdown-item py-2" href="{{ url_for('admin_dashboard') }}"><i class="bi bi-graph-up me-2 text-primary"></i>Admin Dashboard</a></li>
                 {% endif %}
