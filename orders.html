@@ -1,114 +1,145 @@
 {% extends 'base.html' %}
-
-{% block title %}My Orders - CMDI Canteen{% endblock %}
+{% block title %}My Orders - CMDI Canteen Portal{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-4 pb-2 border-bottom">
-    <div>
-        <h3 class="fw-bold mb-1" style="color: var(--cmdi-blue);"><i class="fa-solid fa-clock-rotate-left me-2 text-warning"></i>My Order History</h3>
-        <p class="text-muted mb-0">Track live order preparation, campus delivery, or download official receipts.</p>
-    </div>
-    <a href="{{ url_for('menu') }}" class="btn btn-cmdi-orange rounded-pill px-3">
-        <i class="fa-solid fa-plus me-1"></i> New Order
+<div class="row align-items-center mb-4">
+  <div class="col-md-8">
+    <h2 class="fw-bold mb-1">🧾 My Orders &amp; Receipts</h2>
+    <p class="text-muted mb-0">Track real-time cooking progress, pickup times, and view order receipts.</p>
+  </div>
+  <div class="col-md-4 text-md-end mt-2 mt-md-0">
+    <a href="{{ url_for('menu') }}" class="btn btn-success shadow-sm">
+      <i class="bi bi-plus-circle me-1"></i> Place New Order
     </a>
+  </div>
 </div>
 
-<div class="row g-4">
+{% if orders %}
+  <div class="row g-4">
     {% for order in orders %}
-    <div class="col-12">
-        <div class="card card-custom p-4 shadow-sm">
-            <div class="d-flex flex-wrap justify-content-between align-items-center pb-3 border-bottom mb-3">
-                <div>
-                    <h5 class="fw-bold mb-1" style="color: var(--cmdi-blue);">Order Receipt #{{ order.id }}</h5>
-                    <span class="text-muted small"><i class="fa-regular fa-calendar me-1"></i>{{ order.created_at.strftime('%B %d, %Y - %I:%M %p') }}</span>
-                </div>
-                <div class="d-flex align-items-center gap-2">
-                    <span class="badge rounded-pill px-3 py-2 text-uppercase fw-semibold
-                        {% if order.status == 'pending' %}bg-warning text-dark
-                        {% elif order.status == 'preparing' %}bg-info text-dark
-                        {% elif order.status == 'out_for_delivery' %}bg-primary text-white
-                        {% elif order.status == 'completed' %}bg-success text-white
-                        {% else %}bg-secondary text-white{% endif %}">
-                        {{ order.status.replace('_', ' ') }}
-                    </span>
-                    <span class="badge {% if order.order_type == 'delivery' %}bg-warning text-dark{% else %}bg-light text-dark border{% endif %} px-3 py-2 text-uppercase">
-                        {% if order.order_type == 'delivery' %}<i class="fa-solid fa-motorcycle me-1"></i>{% endif %}
-                        {{ order.order_type }}
-                    </span>
-                </div>
+      <div class="col-lg-6">
+        <div class="card shadow-sm border-0 h-100">
+          <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+            <div>
+              <span class="fw-bold fs-5 text-dark">Order #{{ order.id }}</span>
+              <span class="badge ms-2 {% if order.order_type == 'dine_in' %}bg-primary-subtle text-primary{% else %}bg-success-subtle text-success{% endif %}">
+                {% if order.order_type == 'dine_in' %}🪑 Dine-in{% else %}🥡 Takeout{% endif %}
+              </span>
             </div>
+            <span class="badge badge-status badge-{{ order.status }}">
+              {{ order.status }}
+            </span>
+          </div>
 
-            <!-- DELIVERY LOCATION INFO -->
-            {% if order.order_type == 'delivery' and order.delivery_address %}
-            <div class="alert alert-light border border-warning d-flex align-items-center gap-3 py-2 px-3 mb-3">
-                <i class="fa-solid fa-location-dot text-warning fs-4"></i>
-                <div class="small">
-                    <strong>Campus Destination:</strong> {{ order.delivery_address }}
-                    {% if order.contact_number %}| <strong>Phone:</strong> {{ order.contact_number }}{% endif %}
-                    {% if order.delivery_notes %}<br><em>Note: "{{ order.delivery_notes }}"</em>{% endif %}
+          <div class="card-body">
+            <!-- Visual Order Stepper Tracker (for active orders) -->
+            {% if order.status != 'cancelled' %}
+              <div class="order-stepper">
+                <div class="step-item {% if order.status in ('pending', 'preparing', 'ready', 'completed') %}active{% endif %}">
+                  <div class="step-dot"><i class="bi bi-clock"></i></div>
+                  <div class="step-label">Received</div>
                 </div>
-            </div>
+                <div class="step-item {% if order.status in ('preparing', 'ready', 'completed') %}active{% endif %}">
+                  <div class="step-dot"><i class="bi bi-fire"></i></div>
+                  <div class="step-label">Cooking</div>
+                </div>
+                <div class="step-item {% if order.status in ('ready', 'completed') %}active{% endif %}">
+                  <div class="step-dot"><i class="bi bi-bell"></i></div>
+                  <div class="step-label">Ready</div>
+                </div>
+                <div class="step-item {% if order.status == 'completed' %}active{% endif %}">
+                  <div class="step-dot"><i class="bi bi-check-lg"></i></div>
+                  <div class="step-label">Done</div>
+                </div>
+              </div>
+            {% else %}
+              <div class="alert alert-danger py-2 small mb-3">
+                <i class="bi bi-x-circle me-1"></i> This order was cancelled.
+                {% if order.payment_status == 'refunded' %}
+                  Amount has been refunded to your wallet.
+                {% endif %}
+              </div>
             {% endif %}
 
-            <div class="table-responsive">
-                <table class="table table-sm">
-                    <thead>
-                        <tr class="text-muted small">
-                            <th>Dish / Item</th>
-                            <th class="text-center">Quantity</th>
-                            <th class="text-end">Price</th>
-                            <th class="text-end">Subtotal</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for item in order.items %}
-                        <tr>
-                            <td>{{ item.menu_item.name if item.menu_item else 'Dish' }}</td>
-                            <td class="text-center">{{ item.quantity }}</td>
-                            <td class="text-end">₱{{ '%.2f'|format(item.price) }}</td>
-                            <td class="text-end">₱{{ '%.2f'|format(item.price * item.quantity) }}</td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                    <tfoot>
-                        <tr>
-                            <td colspan="3" class="text-end fw-bold">Total Paid:</td>
-                            <td class="text-end fw-bold fs-6" style="color: var(--cmdi-orange);">₱{{ '%.2f'|format(order.total_amount) }}</td>
-                        </tr>
-                    </tfoot>
-                </table>
-            </div>
-            
-            <div class="d-flex flex-wrap justify-content-between align-items-center pt-2 border-top">
-                <div class="small text-muted">
-                    <strong>Payment Method:</strong> {{ order.payment_method.replace('_', ' ').title() }} ({{ order.payment_status.upper() }})
+            <!-- Order Metadata Details -->
+            <div class="bg-light p-3 rounded-3 small mb-3">
+              <div class="row g-2">
+                <div class="col-6">
+                  <span class="text-muted d-block">Placed At:</span>
+                  <strong>{{ order.created_at[:16].replace('T', ' ') }}</strong>
                 </div>
-                
-                <div class="d-flex gap-2">
-                    <!-- PRINT RECEIPT BUTTON -->
-                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill" onclick="window.print()">
-                        <i class="fa-solid fa-print me-1"></i> Print Receipt
-                    </button>
+                <div class="col-6">
+                  <span class="text-muted d-block">Scheduled Time:</span>
+                  <strong><i class="bi bi-alarm me-1 text-success"></i>{{ order.pickup_time }}</strong>
+                </div>
+                <div class="col-6">
+                  <span class="text-muted d-block">Payment Method:</span>
+                  <strong class="text-uppercase">{{ order.payment_method }} ({{ order.payment_status }})</strong>
+                </div>
+                <div class="col-6">
+                  <span class="text-muted d-block">Service:</span>
+                  <strong>{{ 'Dine-in' if order.order_type == 'dine_in' else 'Takeout / Pickup' }}</strong>
+                </div>
+                {% if order.special_instructions %}
+                  <div class="col-12 mt-1 pt-1 border-top">
+                    <span class="text-muted">Instructions:</span>
+                    <em>"{{ order.special_instructions }}"</em>
+                  </div>
+                {% endif %}
+              </div>
+            </div>
 
-                    <!-- CANCEL ORDER BUTTON (Kung Pending pa) -->
-                    {% if order.status == 'pending' %}
-                    <form method="POST" action="{{ url_for('cancel_order', order_id=order.id) }}" 
-                          onsubmit="return confirm('Are you sure you want to cancel this order? Any wallet payment will be refunded immediately.');">
-                        <button type="submit" class="btn btn-sm btn-outline-danger rounded-pill">
-                            <i class="fa-solid fa-xmark me-1"></i> Cancel Order
-                        </button>
-                    </form>
-                    {% endif %}
-                </div>
+            <!-- Itemized List -->
+            <div class="table-responsive">
+              <table class="table table-sm align-middle mb-0">
+                <thead class="text-muted small">
+                  <tr>
+                    <th>Item</th>
+                    <th class="text-center">Qty</th>
+                    <th class="text-end">Subtotal</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for item in order.items %}
+                    <tr>
+                      <td>{{ item.item_name }}</td>
+                      <td class="text-center">{{ item.qty }}</td>
+                      <td class="text-end fw-semibold">₱{{ '%.2f'|format(item.price * item.qty) }}</td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
             </div>
+          </div>
+
+          <div class="card-footer bg-white py-3 d-flex justify-content-between align-items-center">
+            <div>
+              <span class="text-muted small">Total: </span>
+              <span class="fw-bold fs-5 text-success">₱{{ '%.2f'|format(order.total) }}</span>
+            </div>
+
+            {% if order.status == 'pending' %}
+              <form method="POST" action="{{ url_for('cancel_order', order_id=order.id) }}" onsubmit="return confirm('Cancel this order? If paid with wallet, amount will be instantly refunded.');">
+                <button type="submit" class="btn btn-outline-danger btn-sm">
+                  <i class="bi bi-x-circle me-1"></i> Cancel Order
+                </button>
+              </form>
+            {% endif %}
+          </div>
         </div>
-    </div>
-    {% else %}
-    <div class="col-12 text-center py-5">
-        <i class="fa-solid fa-receipt fa-3x text-muted mb-3"></i>
-        <h5 class="text-muted">You haven't placed any orders yet.</h5>
-        <a href="{{ url_for('menu') }}" class="btn btn-cmdi-orange rounded-pill px-4 mt-2">Browse Menu Now</a>
-    </div>
+      </div>
     {% endfor %}
-</div>
+  </div>
+{% else %}
+  <div class="card p-5 text-center shadow-sm">
+    <div class="display-1 text-muted mb-3">🧾</div>
+    <h3 class="fw-bold">No orders yet</h3>
+    <p class="text-muted mb-4">When you place an online order for takeout or dine-in, it will appear here for live tracking.</p>
+    <div>
+      <a href="{{ url_for('menu') }}" class="btn btn-success btn-lg px-4 shadow-sm">
+        <i class="bi bi-book me-1"></i> Order Food Now
+      </a>
+    </div>
+  </div>
+{% endif %}
 {% endblock %}
