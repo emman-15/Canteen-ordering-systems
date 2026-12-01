@@ -39,7 +39,7 @@
         <div>
           <h6 class="fw-bold mb-1">Admin Approval Required</h6>
           <p class="small text-muted mb-0">
-            Enter your GCash, Maya, or Bank/Card payment reference number when submitting a top-up request. The requested amount will be credited to your balance once verified and approved by the admin.
+            Pay via GCash, Maya, or hand your cash over at the Canteen Counter, then submit your top-up request with the reference number. Your balance will be credited once verified and approved by the admin.
           </p>
         </div>
       </div>
@@ -73,10 +73,10 @@
                 </label>
               </div>
               <div class="col-4">
-                <input type="radio" class="btn-check" name="provider" id="provCard" value="Card">
-                <label class="btn btn-outline-secondary w-100 py-2 d-flex flex-column align-items-center" for="provCard">
-                  <i class="bi bi-bank fs-4 mb-1"></i>
-                  <span class="small fw-bold">Bank / Card</span>
+                <input type="radio" class="btn-check" name="provider" id="provCash" value="Cash">
+                <label class="btn btn-outline-success w-100 py-2 d-flex flex-column align-items-center" for="provCash">
+                  <i class="bi bi-cash-coin fs-4 mb-1"></i>
+                  <span class="small fw-bold">Cash</span>
                 </label>
               </div>
             </div>
@@ -114,7 +114,7 @@
               <input type="text" name="reference_number" id="referenceInput" class="form-control"
                      placeholder="e.g. 1002345678912" minlength="4" maxlength="50" required>
             </div>
-            <div class="form-text small">Required: Enter the exact reference number from your GCash, Maya, or Bank receipt.</div>
+            <div class="form-text small">Required: Enter the reference number from your GCash, Maya, or Canteen Counter cash receipt.</div>
           </div>
 
           <button type="submit" class="btn btn-success btn-lg w-100 py-3 fw-bold shadow-sm">
