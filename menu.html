@@ -64,11 +64,14 @@
             </div>
 
             {% if item.available %}
-              <form method="POST" action="{{ url_for('add_to_cart', item_id=item.id) }}" class="mt-2">
+              <form method="POST" action="{{ url_for('order_now', item_id=item.id) }}" class="mt-2">
+                {% if append_mode %}
+                  <input type="hidden" name="append" value="1">
+                {% endif %}
                 <div class="input-group">
                   <input type="number" name="qty" value="1" min="1" max="20" class="form-control text-center" style="max-width: 65px;" aria-label="Quantity">
                   <button type="submit" class="btn btn-success flex-grow-1">
-                    <i class="bi bi-cart-plus me-1"></i> Add to Cart
+                    <i class="bi bi-bag-check me-1"></i> {{ 'Add to Order' if append_mode else 'Order Now' }}
                   </button>
                 </div>
               </form>
@@ -90,16 +93,6 @@
     <div>
       <a href="{{ url_for('menu') }}" class="btn btn-outline-success">View Full Menu</a>
     </div>
-  </div>
-{% endif %}
-
-<!-- Quick Float Cart Shortcut if items in cart -->
-{% if cart_count %}
-  <div class="position-fixed bottom-0 end-0 m-4 z-3">
-    <a href="{{ url_for('cart') }}" class="btn btn-success btn-lg shadow-lg rounded-pill px-4 py-3 d-flex align-items-center gap-2">
-      <i class="bi bi-bag-check-fill fs-5"></i>
-      <span>View Cart ({{ cart_count }})</span>
-    </a>
   </div>
 {% endif %}
 {% endblock %}
