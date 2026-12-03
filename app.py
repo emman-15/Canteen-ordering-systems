@@ -1,5 +1,12 @@
+import html
+import json
 import os
-from datetime import datetime
+import secrets
+import smtplib
+import ssl
+import urllib.request
+from datetime import datetime, timedelta
+from email.message import EmailMessage
 from functools import wraps
 
 import jinja2
@@ -129,6 +136,17 @@ class OrderItem(db.Model):
     item_name = db.Column(db.String(120), nullable=False)
     price = db.Column(db.Float, nullable=False)
     qty = db.Column(db.Integer, nullable=False, default=1)
+
+
+class PasswordResetCode(db.Model):
+    __tablename__ = 'password_reset_code'
+    id = db.Column(db.Integer, primary_key=True)
+    email = db.Column(db.String(120), nullable=False, index=True)
+    code_hash = db.Column(db.String(256), nullable=False)
+    expires_at = db.Column(db.String(50), nullable=False)
+    attempts = db.Column(db.Integer, nullable=False, default=0)
+    used = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(db.String(50), nullable=False, default=lambda: datetime.utcnow().isoformat())
 
 
 # ---------------------------------------------------------------------------
@@ -317,11 +335,225 @@ def login():
     return render_template('login.html')
 
 
+def is_email_configured():
+    return bool(
+        os.environ.get('RESEND_API_KEY', '').strip()
+        or os.environ.get('BREVO_API_KEY', '').strip()
+        or (os.environ.get('MAIL_USERNAME', '').strip() and os.environ.get('MAIL_PASSWORD', '').strip())
+    )
+
+
+def send_reset_email(to_email, user_name, code):
+    subject = 'CMDI Canteen Portal - Password Reset Code'
+    body_text = (
+        f"Hello {user_name},\n\n"
+        f"Your CMDI Canteen Portal password reset verification code is:\n\n"
+        f"    {code}\n\n"
+        f"This code will expire in 10 minutes.\n"
+        f"If you did not request a password reset, please ignore this email."
+    )
+    body_html = f"""
+    <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+      <h2 style="color:#003087;margin-top:0;">CMDI Canteen Portal</h2>
+      <p>Hello <strong>{html.escape(user_name)}</strong>,</p>
+      <p>Use the 6-digit verification code below to reset your password:</p>
+      <div style="background:#FFF3E0;border:2px solid #E87722;border-radius:10px;padding:16px;text-align:center;margin:20px 0;">
+        <span style="font-size:28px;font-weight:bold;letter-spacing:6px;color:#003087;">{code}</span>
+      </div>
+      <p style="color:#64748b;font-size:13px;">This code expires in 10 minutes. If you did not request this, you can safely ignore this email.</p>
+    </div>
+    """
+
+    resend_key = os.environ.get('RESEND_API_KEY', '').strip()
+    if resend_key:
+        sender = os.environ.get('MAIL_FROM', 'CMDI Canteen <onboarding@resend.dev>').strip()
+        payload = json.dumps({
+            'from': sender,
+            'to': [to_email],
+            'subject': subject,
+            'text': body_text,
+            'html': body_html,
+        }).encode('utf-8')
+        req = urllib.request.Request(
+            'https://api.resend.com/emails',
+            data=payload,
+            headers={
+                'Authorization': f'Bearer {resend_key}',
+                'Content-Type': 'application/json',
+            },
+            method='POST',
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                if 200 <= resp.status < 300:
+                    return True, None
+            return False, 'Email service rejected the request.'
+        except Exception as e:
+            return False, str(e)
+
+    brevo_key = os.environ.get('BREVO_API_KEY', '').strip()
+    if brevo_key:
+        sender_email = os.environ.get('MAIL_FROM_EMAIL', os.environ.get('MAIL_USERNAME', '')).strip()
+        sender_name = os.environ.get('MAIL_FROM_NAME', 'CMDI Canteen Portal').strip()
+        if not sender_email:
+            return False, 'MAIL_FROM_EMAIL is required for Brevo.'
+        payload = json.dumps({
+            'sender': {'name': sender_name, 'email': sender_email},
+            'to': [{'email': to_email, 'name': user_name}],
+            'subject': subject,
+            'textContent': body_text,
+            'htmlContent': body_html,
+        }).encode('utf-8')
+        req = urllib.request.Request(
+            'https://api.brevo.com/v3/smtp/email',
+            data=payload,
+            headers={
+                'api-key': brevo_key,
+                'Content-Type': 'application/json',
+                'accept': 'application/json',
+            },
+            method='POST',
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                if 200 <= resp.status < 300:
+                    return True, None
+            return False, 'Brevo rejected the request.'
+        except Exception as e:
+            return False, str(e)
+
+    mail_user = os.environ.get('MAIL_USERNAME', '').strip()
+    mail_pass = os.environ.get('MAIL_PASSWORD', '').strip()
+    if mail_user and mail_pass:
+        smtp_server = os.environ.get('MAIL_SERVER', 'smtp.gmail.com').strip()
+        smtp_port = int(os.environ.get('MAIL_PORT', '465'))
+        sender = os.environ.get('MAIL_FROM', mail_user).strip()
+        msg = EmailMessage()
+        msg['Subject'] = subject
+        msg['From'] = sender
+        msg['To'] = to_email
+        msg.set_content(body_text)
+        msg.add_alternative(body_html, subtype='html')
+        try:
+            context = ssl.create_default_context()
+            if smtp_port == 465:
+                with smtplib.SMTP_SSL(smtp_server, smtp_port, context=context, timeout=15) as server:
+                    server.login(mail_user, mail_pass)
+                    server.send_message(msg)
+            else:
+                with smtplib.SMTP(smtp_server, smtp_port, timeout=15) as server:
+                    server.starttls(context=context)
+                    server.login(mail_user, mail_pass)
+                    server.send_message(msg)
+            return True, None
+        except Exception as e:
+            return False, str(e)
+
+    return False, 'Email service is not configured.'
+
+
 @app.route('/logout')
 def logout():
     session.clear()
     flash('You have been logged out.', 'info')
     return redirect(url_for('login'))
+
+
+@app.route('/forgot-password', methods=['GET', 'POST'])
+def forgot_password():
+    if request.method == 'POST':
+        email = request.form.get('email', '').strip().lower()
+        if not email:
+            flash('Please enter your email address.', 'danger')
+            return redirect(url_for('forgot_password'))
+        if not is_email_configured():
+            flash('Email service is not configured on the server yet. Please contact the canteen admin.', 'danger')
+            return redirect(url_for('forgot_password'))
+
+        user = User.query.filter_by(email=email).first()
+        if user:
+            PasswordResetCode.query.filter_by(email=email, used=False).update({'used': True})
+            code = f"{secrets.randbelow(1000000):06d}"
+            expires_at = (datetime.utcnow() + timedelta(minutes=10)).isoformat()
+            reset_entry = PasswordResetCode(
+                email=email,
+                code_hash=generate_password_hash(code),
+                expires_at=expires_at,
+                attempts=0,
+                used=False,
+                created_at=datetime.utcnow().isoformat()
+            )
+            db.session.add(reset_entry)
+            sent, err = send_reset_email(user.email, user.name, code)
+            if not sent:
+                db.session.rollback()
+                flash(f'Unable to send verification email: {err}', 'danger')
+                return redirect(url_for('forgot_password'))
+            db.session.commit()
+
+        session['reset_email'] = email
+        flash('If an account with that email exists, a 6-digit verification code has been sent. Please check your inbox.', 'info')
+        return redirect(url_for('reset_password'))
+    return render_template('forgot_password.html')
+
+
+@app.route('/reset-password', methods=['GET', 'POST'])
+def reset_password():
+    if request.method == 'POST':
+        email = request.form.get('email', '').strip().lower()
+        code = request.form.get('code', '').strip()
+        new_password = request.form.get('new_password', '')
+        confirm_password = request.form.get('confirm_password', '')
+        session['reset_email'] = email
+
+        if not email or not code or not new_password:
+            flash('All fields are required.', 'danger')
+            return redirect(url_for('reset_password'))
+        if len(new_password) < 6:
+            flash('New password must be at least 6 characters long.', 'danger')
+            return redirect(url_for('reset_password'))
+        if new_password != confirm_password:
+            flash('Passwords do not match.', 'danger')
+            return redirect(url_for('reset_password'))
+
+        reset_rec = PasswordResetCode.query.filter_by(email=email, used=False).order_by(PasswordResetCode.id.desc()).first()
+        if not reset_rec:
+            flash('No active verification code found for this email. Please request a new code.', 'danger')
+            return redirect(url_for('forgot_password'))
+
+        if datetime.utcnow() > datetime.fromisoformat(reset_rec.expires_at):
+            reset_rec.used = True
+            db.session.commit()
+            flash('Your verification code has expired. Please request a new one.', 'danger')
+            return redirect(url_for('forgot_password'))
+
+        if reset_rec.attempts >= 5:
+            reset_rec.used = True
+            db.session.commit()
+            flash('Too many invalid attempts. Please request a new verification code.', 'danger')
+            return redirect(url_for('forgot_password'))
+
+        if not check_password_hash(reset_rec.code_hash, code):
+            reset_rec.attempts += 1
+            if reset_rec.attempts >= 5:
+                reset_rec.used = True
+            db.session.commit()
+            flash('Invalid verification code. Please check your email and try again.', 'danger')
+            return redirect(url_for('reset_password'))
+
+        user = User.query.filter_by(email=email).first()
+        if not user:
+            flash('Account not found.', 'danger')
+            return redirect(url_for('forgot_password'))
+
+        user.password_hash = generate_password_hash(new_password)
+        reset_rec.used = True
+        db.session.commit()
+        session.pop('reset_email', None)
+        flash('Password reset successful! You can now log in with your new password.', 'success')
+        return redirect(url_for('login'))
+
+    return render_template('reset_password.html', email=session.get('reset_email', ''))
 
 
 # ---------------------------------------------------------------------------
