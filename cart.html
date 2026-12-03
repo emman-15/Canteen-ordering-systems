@@ -35,7 +35,11 @@
               <tr>
                 <td class="ps-4">
                   <div class="d-flex align-items-center gap-2">
-                    <span class="fs-4">{{ li.item.image_url if li.item.image_url else '🍲' }}</span>
+                    {% if is_image_src(li.item.image_url) %}
+                      <img src="{{ li.item.image_url }}" alt="{{ li.item.name }}" style="width:44px;height:44px;object-fit:cover;border-radius:8px;border:1px solid #e2e8f0;">
+                    {% else %}
+                      <span class="fs-4">{{ li.item.image_url if li.item.image_url else '🍲' }}</span>
+                    {% endif %}
                     <div>
                       <div class="fw-bold">{{ li.item.name }}</div>
                       <small class="text-muted">{{ li.item.category }}</small>
