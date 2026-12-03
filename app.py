@@ -4,6 +4,7 @@ import os
 import secrets
 import smtplib
 import ssl
+import urllib.error
 import urllib.request
 from datetime import datetime, timedelta
 from email.message import EmailMessage
@@ -344,6 +345,37 @@ def is_email_configured():
     )
 
 
+def _post_json(url, payload_dict, extra_headers=None):
+    headers = {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'User-Agent': 'Mozilla/5.0 (compatible; CMDICanteenPortal/1.0)',
+    }
+    if extra_headers:
+        headers.update(extra_headers)
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload_dict).encode('utf-8'),
+        headers=headers,
+        method='POST',
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            raw_body = resp.read().decode('utf-8', errors='ignore').strip()
+            if 200 <= resp.status < 300:
+                if raw_body.startswith('{'):
+                    parsed = json.loads(raw_body)
+                    if parsed.get('ok') is False:
+                        return False, parsed.get('error', 'Email service rejected the request.')
+                return True, None
+        return False, 'Email service rejected the request.'
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode('utf-8', errors='ignore').strip()
+        return False, f'HTTP {e.code}: {detail[:200] if detail else e.reason}'
+    except Exception as e:
+        return False, str(e)
+
+
 def send_reset_email(to_email, user_name, code):
     subject = 'CMDI Canteen Portal - Password Reset Code'
     body_text = (
@@ -376,51 +408,22 @@ def send_reset_email(to_email, user_name, code):
         webhook_secret = os.environ.get('GMAIL_WEBHOOK_SECRET', '').strip()
         if webhook_secret:
             payload_dict['secret'] = webhook_secret
-        req = urllib.request.Request(
-            webhook_url,
-            data=json.dumps(payload_dict).encode('utf-8'),
-            headers={'Content-Type': 'application/json'},
-            method='POST',
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                raw_body = resp.read().decode('utf-8', errors='ignore').strip()
-                if 200 <= resp.status < 300:
-                    if raw_body.startswith('{'):
-                        parsed = json.loads(raw_body)
-                        if parsed.get('ok') is False:
-                            return False, parsed.get('error', 'Email relay rejected the request.')
-                    return True, None
-            return False, 'Email relay rejected the request.'
-        except Exception as e:
-            return False, str(e)
+        return _post_json(webhook_url, payload_dict)
 
     resend_key = os.environ.get('RESEND_API_KEY', '').strip()
     if resend_key:
         sender = os.environ.get('MAIL_FROM', 'CMDI Canteen <onboarding@resend.dev>').strip()
-        payload = json.dumps({
-            'from': sender,
-            'to': [to_email],
-            'subject': subject,
-            'text': body_text,
-            'html': body_html,
-        }).encode('utf-8')
-        req = urllib.request.Request(
+        return _post_json(
             'https://api.resend.com/emails',
-            data=payload,
-            headers={
-                'Authorization': f'Bearer {resend_key}',
-                'Content-Type': 'application/json',
+            {
+                'from': sender,
+                'to': [to_email],
+                'subject': subject,
+                'text': body_text,
+                'html': body_html,
             },
-            method='POST',
+            {'Authorization': f'Bearer {resend_key}'},
         )
-        try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                if 200 <= resp.status < 300:
-                    return True, None
-            return False, 'Email service rejected the request.'
-        except Exception as e:
-            return False, str(e)
 
     brevo_key = os.environ.get('BREVO_API_KEY', '').strip()
     if brevo_key:
@@ -428,30 +431,17 @@ def send_reset_email(to_email, user_name, code):
         sender_name = os.environ.get('MAIL_FROM_NAME', 'CMDI Canteen Portal').strip()
         if not sender_email:
             return False, 'MAIL_FROM_EMAIL is required for Brevo.'
-        payload = json.dumps({
-            'sender': {'name': sender_name, 'email': sender_email},
-            'to': [{'email': to_email, 'name': user_name}],
-            'subject': subject,
-            'textContent': body_text,
-            'htmlContent': body_html,
-        }).encode('utf-8')
-        req = urllib.request.Request(
+        return _post_json(
             'https://api.brevo.com/v3/smtp/email',
-            data=payload,
-            headers={
-                'api-key': brevo_key,
-                'Content-Type': 'application/json',
-                'accept': 'application/json',
+            {
+                'sender': {'name': sender_name, 'email': sender_email},
+                'to': [{'email': to_email, 'name': user_name}],
+                'subject': subject,
+                'textContent': body_text,
+                'htmlContent': body_html,
             },
-            method='POST',
+            {'api-key': brevo_key},
         )
-        try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                if 200 <= resp.status < 300:
-                    return True, None
-            return False, 'Brevo rejected the request.'
-        except Exception as e:
-            return False, str(e)
 
     mail_user = os.environ.get('MAIL_USERNAME', '').strip()
     mail_pass = os.environ.get('MAIL_PASSWORD', '').strip()
