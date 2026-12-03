@@ -337,7 +337,8 @@ def login():
 
 def is_email_configured():
     return bool(
-        os.environ.get('RESEND_API_KEY', '').strip()
+        os.environ.get('GMAIL_WEBHOOK_URL', '').strip()
+        or os.environ.get('RESEND_API_KEY', '').strip()
         or os.environ.get('BREVO_API_KEY', '').strip()
         or (os.environ.get('MAIL_USERNAME', '').strip() and os.environ.get('MAIL_PASSWORD', '').strip())
     )
@@ -363,6 +364,36 @@ def send_reset_email(to_email, user_name, code):
       <p style="color:#64748b;font-size:13px;">This code expires in 10 minutes. If you did not request this, you can safely ignore this email.</p>
     </div>
     """
+
+    webhook_url = os.environ.get('GMAIL_WEBHOOK_URL', '').strip()
+    if webhook_url:
+        payload_dict = {
+            'to': to_email,
+            'subject': subject,
+            'text': body_text,
+            'html': body_html,
+        }
+        webhook_secret = os.environ.get('GMAIL_WEBHOOK_SECRET', '').strip()
+        if webhook_secret:
+            payload_dict['secret'] = webhook_secret
+        req = urllib.request.Request(
+            webhook_url,
+            data=json.dumps(payload_dict).encode('utf-8'),
+            headers={'Content-Type': 'application/json'},
+            method='POST',
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                raw_body = resp.read().decode('utf-8', errors='ignore').strip()
+                if 200 <= resp.status < 300:
+                    if raw_body.startswith('{'):
+                        parsed = json.loads(raw_body)
+                        if parsed.get('ok') is False:
+                            return False, parsed.get('error', 'Email relay rejected the request.')
+                    return True, None
+            return False, 'Email relay rejected the request.'
+        except Exception as e:
+            return False, str(e)
 
     resend_key = os.environ.get('RESEND_API_KEY', '').strip()
     if resend_key:
