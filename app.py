@@ -13,7 +13,7 @@ from functools import wraps
 import jinja2
 from dotenv import load_dotenv
 from flask import (
-    Flask, flash, redirect, render_template,
+    Flask, flash, jsonify, redirect, render_template,
     request, send_from_directory, session, url_for,
 )
 from flask_sqlalchemy import SQLAlchemy
@@ -88,6 +88,18 @@ class User(db.Model):
     created_at = db.Column(db.String(50), nullable=False, default=lambda: datetime.utcnow().isoformat())
     orders = db.relationship('Order', backref='user', lazy=True, cascade='all, delete-orphan')
     wallet_transactions = db.relationship('WalletTransaction', backref='user', lazy=True, cascade='all, delete-orphan')
+    notifications = db.relationship('Notification', backref='user', lazy=True, cascade='all, delete-orphan')
+
+
+class Notification(db.Model):
+    __tablename__ = 'notification'
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    title = db.Column(db.String(120), nullable=False)
+    message = db.Column(db.Text, nullable=False)
+    link = db.Column(db.String(255), default='')
+    is_read = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(db.String(50), nullable=False, default=lambda: datetime.utcnow().isoformat())
 
 
 class WalletTransaction(db.Model):
@@ -265,19 +277,47 @@ def save_cart(cart):
     session.modified = True
 
 
+def add_notification(user_id, title, message, link=''):
+    db.session.add(Notification(
+        user_id=user_id,
+        title=title,
+        message=message,
+        link=link,
+        is_read=False,
+        created_at=datetime.utcnow().isoformat(),
+    ))
+
+
+def notify_admins(title, message, link=''):
+    for adm in User.query.filter_by(role='admin').all():
+        add_notification(adm.id, title, message, link)
+
+
 @app.context_processor
 def inject_globals():
     cart = get_cart()
+    user = current_user()
     pending_topups_count = 0
+    notifications = []
+    unread_notifications_count = 0
     if session.get('role') == 'admin':
         try:
             pending_topups_count = WalletTransaction.query.filter_by(status='pending').count()
         except Exception:
             pending_topups_count = 0
+    if user:
+        try:
+            notifications = Notification.query.filter_by(user_id=user.id).order_by(Notification.id.desc()).limit(10).all()
+            unread_notifications_count = Notification.query.filter_by(user_id=user.id, is_read=False).count()
+        except Exception:
+            notifications = []
+            unread_notifications_count = 0
     return dict(
-        current_user=current_user(),
+        current_user=user,
         cart_count=sum(cart.values()) if cart else 0,
         pending_topups_count=pending_topups_count,
+        notifications=notifications,
+        unread_notifications_count=unread_notifications_count,
         db_type=app.config.get('DB_TYPE', 'Database'),
         now_year=datetime.utcnow().year,
     )
@@ -349,7 +389,7 @@ def _post_json(url, payload_dict, extra_headers=None):
     headers = {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
-        'User-Agent': 'Mozilla/5.0 (compatible; CMDICanteenPortal/1.0)',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
     }
     if extra_headers:
         headers.update(extra_headers)
@@ -371,7 +411,7 @@ def _post_json(url, payload_dict, extra_headers=None):
         return False, 'Email service rejected the request.'
     except urllib.error.HTTPError as e:
         detail = e.read().decode('utf-8', errors='ignore').strip()
-        return False, f'HTTP {e.code}: {detail[:200] if detail else e.reason}'
+        return False, f'HTTP {e.code} ({e.url}): {detail[:150] if detail else e.reason}'
     except Exception as e:
         return False, str(e)
 
@@ -725,6 +765,18 @@ def checkout():
     for m_id, name, price, qty in order_items_to_create:
         db.session.add(OrderItem(order_id=new_order.id, menu_item_id=m_id,
                                   item_name=name, price=price, qty=qty))
+    service_label = 'Delivery' if order_type == 'delivery' else 'Takeout / Pickup'
+    add_notification(
+        user.id,
+        f'Order #{new_order.id} Placed',
+        f'Your {service_label} order totaling P{total:.2f} has been received.',
+        url_for('orders'),
+    )
+    notify_admins(
+        f'New Order #{new_order.id}',
+        f'{user.name} placed a {service_label} order (P{total:.2f}).',
+        url_for('admin_orders'),
+    )
     db.session.commit()
     save_cart({})
     flash(f'Order #{new_order.id} placed successfully!', 'success')
@@ -757,6 +809,11 @@ def cancel_order(order_id):
     else:
         flash(f'Order #{order.id} cancelled.', 'info')
     order.status = 'cancelled'
+    notify_admins(
+        f'Order #{order.id} Cancelled',
+        f'{user.name} cancelled Order #{order.id}.',
+        url_for('admin_orders'),
+    )
     db.session.commit()
     return redirect(url_for('orders'))
 
@@ -793,6 +850,11 @@ def wallet():
                 status='pending',
                 created_at=datetime.utcnow().isoformat()
             ))
+            notify_admins(
+                'New Top-Up Request',
+                f'{user.name} requested P{amount:.2f} via {provider} (Ref: {reference_number}).',
+                url_for('admin_topups'),
+            )
             db.session.commit()
             flash(
                 f'Top-up request for P{amount:.2f} via {provider} (Ref: {reference_number}) submitted! Please wait for admin approval.',
@@ -867,6 +929,12 @@ def admin_topup_approve(tx_id):
     else:
         tx.status = 'approved'
         tx.user.wallet_balance += tx.amount
+        add_notification(
+            tx.user_id,
+            f'Top-Up Approved (+P{tx.amount:.2f})',
+            f'Your {tx.provider} top-up (Ref: {tx.reference_number}) was approved and credited to your wallet.',
+            url_for('wallet'),
+        )
         db.session.commit()
         flash(f'Approved top-up #{tx.id}. Added P{tx.amount:.2f} to {tx.user.name}\'s wallet (Ref: {tx.reference_number}).', 'success')
     return redirect(request.referrer or url_for('admin_topups'))
@@ -883,6 +951,12 @@ def admin_topup_reject(tx_id):
         flash('This top-up request has already been processed.', 'warning')
     else:
         tx.status = 'rejected'
+        add_notification(
+            tx.user_id,
+            'Top-Up Request Rejected',
+            f'Your {tx.provider} top-up request for P{tx.amount:.2f} (Ref: {tx.reference_number}) was rejected.',
+            url_for('wallet'),
+        )
         db.session.commit()
         flash(f'Rejected top-up #{tx.id} (Ref: {tx.reference_number}) for {tx.user.name}.', 'info')
     return redirect(request.referrer or url_for('admin_topups'))
@@ -916,6 +990,15 @@ def admin_order_status(order_id):
                 order.payment_status = 'refunded'
                 flash(f'Order #{order.id} cancelled. P{order.total:.2f} refunded to {order.user.name}.', 'info')
         order.status = new_status
+        status_messages = {
+            'pending': ('Order Status: Pending', f'Order #{order.id} is pending confirmation.'),
+            'preparing': (f'Order #{order.id} is Preparing', f'The kitchen is now preparing your Order #{order.id}.'),
+            'ready': (f'Order #{order.id} is Ready!', f'Your Order #{order.id} is ready for {"delivery" if order.order_type == "delivery" else "pickup"}!'),
+            'completed': (f'Order #{order.id} Completed', f'Your Order #{order.id} has been completed. Enjoy your meal!'),
+            'cancelled': (f'Order #{order.id} Cancelled', f'Your Order #{order.id} was cancelled by the admin.'),
+        }
+        n_title, n_msg = status_messages[new_status]
+        add_notification(order.user_id, n_title, n_msg, url_for('orders'))
         db.session.commit()
         flash(f'Order #{order_id} marked as {new_status.upper()}.', 'success')
     return redirect(request.referrer or url_for('admin_orders'))
@@ -1021,9 +1104,71 @@ def admin_user_topup(user_id):
             status='approved',
             created_at=datetime.utcnow().isoformat()
         ))
+        add_notification(
+            user.id,
+            f'Wallet Credited (+P{amount:.2f})',
+            f'Admin added P{amount:.2f} to your wallet (Ref: {reference_number}).',
+            url_for('wallet'),
+        )
         db.session.commit()
         flash(f'Added P{amount:.2f} to {user.name}\'s wallet (Ref: {reference_number}).', 'success')
     return redirect(url_for('admin_users'))
+
+
+@app.route('/admin/qr')
+@login_required
+@admin_required
+def admin_qr():
+    default_url = request.url_root.rstrip('/')
+    return render_template('qr_poster.html', default_url=default_url)
+
+
+# ---------------------------------------------------------------------------
+# NOTIFICATIONS
+# ---------------------------------------------------------------------------
+
+@app.route('/api/notifications')
+@login_required
+def api_notifications():
+    user = current_user()
+    items = Notification.query.filter_by(user_id=user.id).order_by(Notification.id.desc()).limit(10).all()
+    unread_count = Notification.query.filter_by(user_id=user.id, is_read=False).count()
+    return jsonify({
+        'unread_count': unread_count,
+        'items': [
+            {
+                'id': n.id,
+                'title': n.title,
+                'message': n.message,
+                'link': n.link or url_for('index'),
+                'is_read': n.is_read,
+                'created_at': n.created_at[:16].replace('T', ' '),
+            }
+            for n in items
+        ],
+    })
+
+
+@app.route('/notifications/read/<int:notif_id>')
+@login_required
+def read_notification(notif_id):
+    user = current_user()
+    notif = Notification.query.filter_by(id=notif_id, user_id=user.id).first()
+    if notif:
+        notif.is_read = True
+        db.session.commit()
+        if notif.link and notif.link.startswith('/'):
+            return redirect(notif.link)
+    return redirect(url_for('admin_dashboard' if user.role == 'admin' else 'menu'))
+
+
+@app.route('/notifications/read-all', methods=['POST'])
+@login_required
+def read_all_notifications():
+    user = current_user()
+    Notification.query.filter_by(user_id=user.id, is_read=False).update({'is_read': True})
+    db.session.commit()
+    return redirect(request.referrer or url_for('admin_dashboard' if user.role == 'admin' else 'menu'))
 
 
 if __name__ == '__main__':
