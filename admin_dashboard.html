@@ -128,8 +128,8 @@
                     <small class="text-muted">{{ o.items|length }} item(s)</small>
                   </td>
                   <td>
-                    <span class="badge {% if o.order_type == 'dine_in' %}bg-primary-subtle text-primary{% else %}bg-success-subtle text-success{% endif %}">
-                      {{ '🪑 Dine' if o.order_type == 'dine_in' else '🥡 Pick' }}
+                    <span class="badge {% if o.order_type == 'delivery' %}bg-primary-subtle text-primary{% else %}bg-success-subtle text-success{% endif %}">
+                      {{ '🛵 Deliv' if o.order_type == 'delivery' else '🥡 Pick' }}
                     </span>
                   </td>
                   <td class="fw-bold text-success">₱{{ '%.2f'|format(o.total) }}</td>
