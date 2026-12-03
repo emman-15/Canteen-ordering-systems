@@ -1,3 +1,4 @@
+import base64
 import html
 import json
 import os
@@ -39,6 +40,7 @@ _loaders.append(jinja2.FileSystemLoader(BASE_DIR))
 app.jinja_loader = jinja2.ChoiceLoader(_loaders)
 
 app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'canteen-super-secret-key-2026')
+app.config['MAX_CONTENT_LENGTH'] = 4 * 1024 * 1024
 
 # ---------------------------------------------------------------------------
 # DATABASE CONFIGURATION
@@ -121,7 +123,7 @@ class MenuItem(db.Model):
     price = db.Column(db.Float, nullable=False)
     category = db.Column(db.String(50), default='General')
     available = db.Column(db.Boolean, default=True)
-    image_url = db.Column(db.String(255), default='')
+    image_url = db.Column(db.Text, default='')
     prep_time = db.Column(db.String(30), default='15 mins')
 
 
@@ -185,6 +187,12 @@ def init_db():
                 'ALTER TABLE "order" ADD COLUMN delivery_location VARCHAR(255) DEFAULT \'\''
             ))
             db.session.commit()
+    if 'menu_item' in tables and db.engine.dialect.name == 'postgresql':
+        for col in inspector.get_columns('menu_item'):
+            if col['name'] == 'image_url' and 'CHARACTER' in str(col['type']).upper():
+                db.session.execute(db.text('ALTER TABLE menu_item ALTER COLUMN image_url TYPE TEXT'))
+                db.session.commit()
+                break
 
     if not User.query.filter_by(email='admin@canteen.com').first():
         db.session.add(User(
@@ -277,6 +285,44 @@ def save_cart(cart):
     session.modified = True
 
 
+def is_image_src(val):
+    v = (val or '').strip()
+    return v.startswith(('http://', 'https://', '/', 'data:image/'))
+
+
+def extract_uploaded_image(req):
+    image_data = req.form.get('image_data', '').strip()
+    if image_data.startswith((
+        'data:image/jpeg;base64,',
+        'data:image/png;base64,',
+        'data:image/webp;base64,',
+        'data:image/gif;base64,',
+    )):
+        if len(image_data) <= 1_500_000:
+            return image_data
+    file_obj = req.files.get('image_file')
+    if file_obj and file_obj.filename:
+        raw = file_obj.read(1_048_577)
+        if 0 < len(raw) <= 1_048_576:
+            mime = (file_obj.mimetype or '').lower()
+            if mime not in ('image/jpeg', 'image/png', 'image/webp', 'image/gif'):
+                ext = os.path.splitext(file_obj.filename)[1].lower()
+                mime = {
+                    '.jpg': 'image/jpeg',
+                    '.jpeg': 'image/jpeg',
+                    '.png': 'image/png',
+                    '.webp': 'image/webp',
+                    '.gif': 'image/gif',
+                }.get(ext, '')
+            if mime:
+                b64 = base64.b64encode(raw).decode('ascii')
+                return f'data:{mime};base64,{b64}'
+    image_url = req.form.get('image_url', '').strip()
+    if image_url.startswith(('http://', 'https://', '/')):
+        return image_url
+    return ''
+
+
 def add_notification(user_id, title, message, link=''):
     db.session.add(Notification(
         user_id=user_id,
@@ -318,6 +364,7 @@ def inject_globals():
         pending_topups_count=pending_topups_count,
         notifications=notifications,
         unread_notifications_count=unread_notifications_count,
+        is_image_src=is_image_src,
         db_type=app.config.get('DB_TYPE', 'Database'),
         now_year=datetime.utcnow().year,
     )
@@ -1020,7 +1067,7 @@ def admin_menu_add():
     name = request.form.get('name', '').strip()
     description = request.form.get('description', '').strip()
     category = request.form.get('category', 'General').strip() or 'General'
-    image_url = request.form.get('image_url', '').strip()
+    image_src = extract_uploaded_image(request)
     prep_time = request.form.get('prep_time', '15 mins').strip() or '15 mins'
     try:
         price = float(request.form.get('price', 0))
@@ -1031,9 +1078,27 @@ def admin_menu_add():
         return redirect(url_for('admin_menu'))
     db.session.add(MenuItem(name=name, description=description, price=price,
                              category=category, available=True,
-                             image_url=image_url or '🍽️', prep_time=prep_time))
+                             image_url=image_src or '🍽️', prep_time=prep_time))
     db.session.commit()
     flash(f'Added "{name}" to the menu.', 'success')
+    return redirect(url_for('admin_menu'))
+
+
+@app.route('/admin/menu/image/<int:item_id>', methods=['POST'])
+@login_required
+@admin_required
+def admin_menu_image(item_id):
+    item = MenuItem.query.get(item_id)
+    if not item:
+        flash('Menu item not found.', 'danger')
+        return redirect(url_for('admin_menu'))
+    image_src = extract_uploaded_image(request)
+    if not image_src:
+        flash('Please upload a valid image (JPG, PNG, WEBP, GIF) or paste a valid image URL.', 'danger')
+        return redirect(url_for('admin_menu'))
+    item.image_url = image_src
+    db.session.commit()
+    flash(f'Updated image for "{item.name}".', 'success')
     return redirect(url_for('admin_menu'))
 
 
