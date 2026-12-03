@@ -126,3 +126,194 @@
             </li>
           {% else %}
             <li class="nav-item"><a class="nav-link" href="{{ url_for('login') }}"><i class="bi bi-box-arrow-in-right me-1"></i>Login</a></li>
+            <li class="nav-item ms-2"><a class="btn btn-sm fw-600 px-3 py-2" href="{{ url_for('register') }}" style="background:var(--cmdi-orange);color:#fff;border-radius:8px;">Create Account</a></li>
+          {% endif %}
+        </ul>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Main Content -->
+  <main class="container my-4">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="alert alert-{{ category if category != 'error' else 'danger' }} alert-dismissible fade show shadow-sm d-flex align-items-center" role="alert" style="border-radius:12px; border-left: 4px solid;">
+            <i class="bi {% if category == 'success' %}bi-check-circle-fill text-success{% elif category == 'danger' or category == 'error' %}bi-exclamation-triangle-fill text-danger{% elif category == 'warning' %}bi-exclamation-circle-fill text-warning{% else %}bi-info-circle-fill text-primary{% endif %} me-2 fs-5"></i>
+            <div class="flex-grow-1">{{ message }}</div>
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+          </div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    {% block content %}{% endblock %}
+  </main>
+
+  <!-- Footer -->
+  <footer>
+    <div class="container">
+      <div class="d-flex flex-column flex-md-row justify-content-between align-items-center gap-2 text-center text-md-start">
+        <div>
+          <strong>🏫 CMDI Canteen Portal</strong>
+          <span style="opacity:0.6;"> &mdash; CARD-MRI Development Institute, Inc.</span>
+        </div>
+        <div class="d-flex align-items-center gap-3">
+          <span class="badge"><i class="bi bi-database me-1"></i>{{ db_type }}</span>
+          <span style="opacity:0.6;">&copy; {{ now_year }} CMDI</span>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Live Notification Toast Container -->
+  {% if current_user %}
+  <div class="toast-container position-fixed bottom-0 end-0 p-3" id="liveToastContainer" style="z-index: 1080;"></div>
+  {% endif %}
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  {% if current_user %}
+  <script>
+    (function() {
+      let lastTopNotifId = {{ notifications[0].id if notifications else 0 }};
+
+      function playChime() {
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          const ctx = new AudioCtx();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(880, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(1174.66, ctx.currentTime + 0.12);
+          gain.gain.setValueAtTime(0.08, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.3);
+        } catch (e) {}
+      }
+
+      function showLiveToast(item) {
+        const container = document.getElementById('liveToastContainer');
+        if (!container) return;
+        const toastEl = document.createElement('div');
+        toastEl.className = 'toast border-0 shadow-lg';
+        toastEl.style.borderRadius = '12px';
+        toastEl.setAttribute('role', 'alert');
+
+        const header = document.createElement('div');
+        header.className = 'toast-header text-white';
+        header.style.background = 'linear-gradient(135deg, #003087, #0057A8)';
+        const titleEl = document.createElement('strong');
+        titleEl.className = 'me-auto';
+        titleEl.textContent = item.title;
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'btn-close btn-close-white';
+        closeBtn.setAttribute('data-bs-dismiss', 'toast');
+        header.appendChild(titleEl);
+        header.appendChild(closeBtn);
+
+        const body = document.createElement('div');
+        body.className = 'toast-body bg-white';
+        const msgEl = document.createElement('div');
+        msgEl.className = 'small mb-2';
+        msgEl.textContent = item.message;
+        const linkEl = document.createElement('a');
+        linkEl.href = '/notifications/read/' + item.id;
+        linkEl.className = 'btn btn-sm fw-semibold text-white';
+        linkEl.style.background = '#E87722';
+        linkEl.textContent = 'View Details';
+        body.appendChild(msgEl);
+        body.appendChild(linkEl);
+
+        toastEl.appendChild(header);
+        toastEl.appendChild(body);
+        container.appendChild(toastEl);
+
+        const toast = new bootstrap.Toast(toastEl, { delay: 6000 });
+        toast.show();
+      }
+
+      function renderNotifList(items) {
+        const list = document.getElementById('notifListContainer');
+        if (!list) return;
+        list.innerHTML = '';
+        if (!items.length) {
+          const empty = document.createElement('div');
+          empty.className = 'text-center py-4 text-muted small';
+          empty.textContent = 'No notifications yet.';
+          list.appendChild(empty);
+          return;
+        }
+        items.forEach(function(n) {
+          const a = document.createElement('a');
+          a.href = '/notifications/read/' + n.id;
+          a.className = 'dropdown-item py-2 px-3 border-bottom text-wrap' + (n.is_read ? '' : ' bg-light fw-semibold');
+          a.style.whiteSpace = 'normal';
+
+          const top = document.createElement('div');
+          top.className = 'd-flex justify-content-between align-items-start gap-2';
+          const t = document.createElement('div');
+          t.className = 'small fw-bold';
+          t.style.color = '#003087';
+          t.textContent = n.title;
+          top.appendChild(t);
+          if (!n.is_read) {
+            const dot = document.createElement('span');
+            dot.className = 'rounded-circle flex-shrink-0 mt-1';
+            dot.style.cssText = 'width:8px;height:8px;background:#E87722;';
+            top.appendChild(dot);
+          }
+
+          const msg = document.createElement('div');
+          msg.className = 'text-muted';
+          msg.style.fontSize = '0.78rem';
+          msg.textContent = n.message;
+
+          const time = document.createElement('div');
+          time.className = 'text-muted mt-1';
+          time.style.fontSize = '0.7rem';
+          time.textContent = n.created_at;
+
+          a.appendChild(top);
+          a.appendChild(msg);
+          a.appendChild(time);
+          list.appendChild(a);
+        });
+      }
+
+      async function pollNotifications() {
+        try {
+          const res = await fetch('/api/notifications', { headers: { 'Accept': 'application/json' } });
+          if (!res.ok) return;
+          const data = await res.json();
+          const badge = document.getElementById('notifBadge');
+          if (badge) {
+            badge.textContent = data.unread_count;
+            badge.classList.toggle('d-none', data.unread_count <= 0);
+          }
+          renderNotifList(data.items || []);
+          if (data.items && data.items.length > 0) {
+            const newest = data.items[0];
+            if (newest.id > lastTopNotifId) {
+              lastTopNotifId = newest.id;
+              if (!newest.is_read) {
+                playChime();
+                showLiveToast(newest);
+              }
+            }
+          }
+        } catch (e) {}
+      }
+
+      setInterval(pollNotifications, 10000);
+    })();
+  </script>
+  {% endif %}
+  {% block scripts %}{% endblock %}
+</body>
+</html>
