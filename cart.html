@@ -5,7 +5,7 @@
 <div class="row mb-4">
   <div class="col-12">
     <h2 class="fw-bold mb-1">🛒 Review Your Order</h2>
-    <p class="text-muted">Select pickup or dine-in, choose your preferred payment method, and complete your order.</p>
+    <p class="text-muted">Select takeout / pickup or delivery, choose your preferred payment method, and complete your order.</p>
   </div>
 </div>
 
@@ -97,16 +97,26 @@
                 </label>
               </div>
               <div class="col-6">
-                <input type="radio" class="btn-check" name="order_type" id="typeDineIn" value="dine_in" onchange="toggleOrderType()">
-                <label class="btn btn-outline-success w-100 py-2 d-flex flex-column align-items-center" for="typeDineIn">
-                  <i class="bi bi-shop-window fs-4 mb-1"></i>
-                  <span>🪑 Dine-in</span>
+                <input type="radio" class="btn-check" name="order_type" id="typeDelivery" value="delivery" onchange="toggleOrderType()">
+                <label class="btn btn-outline-success w-100 py-2 d-flex flex-column align-items-center" for="typeDelivery">
+                  <i class="bi bi-truck fs-4 mb-1"></i>
+                  <span>🛵 Delivery</span>
                 </label>
               </div>
             </div>
           </div>
 
-          <!-- 2. Pickup / Serving Time -->
+          <!-- Delivery Location (Shows only if Delivery selected) -->
+          <div class="mb-3 d-none" id="deliveryLocationBox">
+            <label for="deliveryLocationInput" class="form-label fw-bold text-primary">
+              <i class="bi bi-geo-alt me-1"></i>Delivery Location / Room <span class="text-danger">*</span>
+            </label>
+            <input type="text" name="delivery_location" id="deliveryLocationInput" class="form-control"
+                   placeholder="e.g. Room 204, Admin Office, Library">
+            <div class="form-text small">Enter the room, office, or campus location for delivery.</div>
+          </div>
+
+          <!-- 2. Pickup / Delivery Time -->
           <div class="mb-3">
             <label class="form-label fw-bold" id="timeLabel">2. Preferred Pickup Time</label>
             <div class="input-group">
@@ -163,15 +173,15 @@
               <span class="badge bg-info-subtle text-info">E-Wallet</span>
             </div>
 
-            <!-- Cash on Pickup -->
+            <!-- Cash on Pickup / Delivery -->
             <div class="form-check p-3 border rounded-3 d-flex align-items-center justify-content-between">
               <div>
                 <input class="form-check-input" type="radio" name="payment_method" id="payCash" value="cash">
                 <label class="form-check-label ms-2 fw-semibold" for="payCash">
-                  <i class="bi bi-cash-stack text-warning me-1"></i> Cash on Pickup / Counter
+                  <i class="bi bi-cash-stack text-warning me-1"></i> Cash on Pickup / Delivery
                 </label>
               </div>
-              <span class="badge bg-secondary-subtle text-secondary">Pay at counter</span>
+              <span class="badge bg-secondary-subtle text-secondary">Pay on pickup / delivery</span>
             </div>
           </div>
 
@@ -221,9 +231,20 @@
 {% block scripts %}
 <script>
 function toggleOrderType() {
-  const isDineIn = document.getElementById('typeDineIn').checked;
+  const isDelivery = document.getElementById('typeDelivery').checked;
   const timeLabel = document.getElementById('timeLabel');
-  timeLabel.innerText = isDineIn ? "2. Preferred Dine-In / Serving Time" : "2. Preferred Pickup Time";
+  const deliveryBox = document.getElementById('deliveryLocationBox');
+  const deliveryInput = document.getElementById('deliveryLocationInput');
+
+  if (isDelivery) {
+    timeLabel.innerText = "2. Preferred Delivery Time";
+    deliveryBox.classList.remove('d-none');
+    deliveryInput.required = true;
+  } else {
+    timeLabel.innerText = "2. Preferred Pickup Time";
+    deliveryBox.classList.add('d-none');
+    deliveryInput.required = false;
+  }
 }
 </script>
 {% endblock %}
