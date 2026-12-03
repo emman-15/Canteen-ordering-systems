@@ -125,7 +125,7 @@ class OrderItem(db.Model):
     __tablename__ = 'order_item'
     id = db.Column(db.Integer, primary_key=True)
     order_id = db.Column(db.Integer, db.ForeignKey('order.id'), nullable=False)
-    menu_item_id = db.Column(db.Integer, db.ForeignKey('menu_item.id'), nullable=True)
+    menu_item_id = db.Column(db.Integer, db.ForeignKey('menu_item.id', ondelete='SET NULL'), nullable=True)
     item_name = db.Column(db.String(120), nullable=False)
     price = db.Column(db.Float, nullable=False)
     qty = db.Column(db.Integer, nullable=False, default=1)
@@ -708,6 +708,7 @@ def admin_menu_toggle(item_id):
 def admin_menu_delete(item_id):
     item = MenuItem.query.get(item_id)
     if item:
+        OrderItem.query.filter_by(menu_item_id=item.id).update({'menu_item_id': None})
         db.session.delete(item)
         db.session.commit()
         flash(f'Deleted "{item.name}".', 'info')
