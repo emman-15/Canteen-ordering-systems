@@ -115,6 +115,7 @@ class Order(db.Model):
     payment_status = db.Column(db.String(30), default='paid')
     status = db.Column(db.String(30), default='pending')
     pickup_time = db.Column(db.String(60), default='ASAP')
+    delivery_location = db.Column(db.String(255), default='')
     special_instructions = db.Column(db.Text, default='')
     created_at = db.Column(db.String(50), default=lambda: datetime.utcnow().isoformat())
     items = db.relationship('OrderItem', backref='order', lazy=True, cascade='all, delete-orphan')
@@ -138,11 +139,19 @@ def init_db():
     db.create_all()
 
     inspector = db.inspect(db.engine)
-    if 'wallet_transaction' in inspector.get_table_names():
+    tables = inspector.get_table_names()
+    if 'wallet_transaction' in tables:
         cols = [c['name'] for c in inspector.get_columns('wallet_transaction')]
         if 'status' not in cols:
             db.session.execute(db.text(
                 "ALTER TABLE wallet_transaction ADD COLUMN status VARCHAR(20) NOT NULL DEFAULT 'approved'"
+            ))
+            db.session.commit()
+    if 'order' in tables:
+        order_cols = [c['name'] for c in inspector.get_columns('order')]
+        if 'delivery_location' not in order_cols:
+            db.session.execute(db.text(
+                'ALTER TABLE "order" ADD COLUMN delivery_location VARCHAR(255) DEFAULT \'\''
             ))
             db.session.commit()
 
@@ -404,6 +413,12 @@ def checkout():
         flash('Please select an item from the menu first.', 'warning')
         return redirect(url_for('menu'))
     order_type = request.form.get('order_type', 'pickup')
+    if order_type not in ('pickup', 'delivery'):
+        order_type = 'pickup'
+    delivery_location = request.form.get('delivery_location', '').strip()
+    if order_type == 'delivery' and not delivery_location:
+        flash('Please enter your delivery location or room.', 'danger')
+        return redirect(url_for('checkout'))
     pickup_time = request.form.get('pickup_time', 'ASAP').strip() or 'ASAP'
     payment_method = request.form.get('payment_method', 'wallet')
     special_instructions = request.form.get('special_instructions', '').strip()
@@ -430,7 +445,9 @@ def checkout():
     new_order = Order(
         user_id=user.id, order_type=order_type,
         total=total, payment_method=payment_method, payment_status=payment_status,
-        status='pending', pickup_time=pickup_time, special_instructions=special_instructions,
+        status='pending', pickup_time=pickup_time,
+        delivery_location=delivery_location if order_type == 'delivery' else '',
+        special_instructions=special_instructions,
         created_at=datetime.utcnow().isoformat()
     )
     db.session.add(new_order)
