@@ -397,23 +397,82 @@ def send_reset_email(to_email, user_name, code):
     </div>
     """
 
+    errors = []
+
     webhook_url = os.environ.get('GMAIL_WEBHOOK_URL', '').strip()
     if webhook_url:
-        payload_dict = {
-            'to': to_email,
-            'subject': subject,
-            'text': body_text,
-            'html': body_html,
-        }
-        webhook_secret = os.environ.get('GMAIL_WEBHOOK_SECRET', '').strip()
-        if webhook_secret:
-            payload_dict['secret'] = webhook_secret
-        return _post_json(webhook_url, payload_dict)
+        if '/macros/s/' not in webhook_url or not webhook_url.endswith('/exec'):
+            errors.append('GMAIL_WEBHOOK_URL must be the Web App URL ending in /exec (not the /edit URL).')
+        else:
+            payload_dict = {
+                'to': to_email,
+                'subject': subject,
+                'text': body_text,
+                'html': body_html,
+            }
+            webhook_secret = os.environ.get('GMAIL_WEBHOOK_SECRET', '').strip()
+            if webhook_secret:
+                payload_dict['secret'] = webhook_secret
+            ok, err = _post_json(webhook_url, payload_dict)
+            if ok:
+                return True, None
+            errors.append(f'Webhook: {err}')
+
+    mail_user = os.environ.get('MAIL_USERNAME', '').strip()
+    mail_pass = os.environ.get('MAIL_PASSWORD', '').strip().replace(' ', '')
+    if mail_user and mail_pass:
+        smtp_server = os.environ.get('MAIL_SERVER', 'smtp.gmail.com').strip()
+        custom_port = os.environ.get('MAIL_PORT', '').strip()
+        ports_to_try = [int(custom_port)] if custom_port else [587, 465]
+        sender = os.environ.get('MAIL_FROM', mail_user).strip()
+        msg = EmailMessage()
+        msg['Subject'] = subject
+        msg['From'] = sender
+        msg['To'] = to_email
+        msg.set_content(body_text)
+        msg.add_alternative(body_html, subtype='html')
+        context = ssl.create_default_context()
+        for port in ports_to_try:
+            try:
+                if port == 465:
+                    with smtplib.SMTP_SSL(smtp_server, port, context=context, timeout=8) as server:
+                        server.login(mail_user, mail_pass)
+                        server.send_message(msg)
+                else:
+                    with smtplib.SMTP(smtp_server, port, timeout=8) as server:
+                        server.starttls(context=context)
+                        server.login(mail_user, mail_pass)
+                        server.send_message(msg)
+                return True, None
+            except Exception as e:
+                errors.append(f'SMTP({port}): {e}')
+
+    brevo_key = os.environ.get('BREVO_API_KEY', '').strip()
+    if brevo_key:
+        sender_email = os.environ.get('MAIL_FROM_EMAIL', mail_user).strip()
+        sender_name = os.environ.get('MAIL_FROM_NAME', 'CMDI Canteen Portal').strip()
+        if not sender_email:
+            errors.append('Brevo: MAIL_FROM_EMAIL is required.')
+        else:
+            ok, err = _post_json(
+                'https://api.brevo.com/v3/smtp/email',
+                {
+                    'sender': {'name': sender_name, 'email': sender_email},
+                    'to': [{'email': to_email, 'name': user_name}],
+                    'subject': subject,
+                    'textContent': body_text,
+                    'htmlContent': body_html,
+                },
+                {'api-key': brevo_key},
+            )
+            if ok:
+                return True, None
+            errors.append(f'Brevo: {err}')
 
     resend_key = os.environ.get('RESEND_API_KEY', '').strip()
     if resend_key:
         sender = os.environ.get('MAIL_FROM', 'CMDI Canteen <onboarding@resend.dev>').strip()
-        return _post_json(
+        ok, err = _post_json(
             'https://api.resend.com/emails',
             {
                 'from': sender,
@@ -424,53 +483,11 @@ def send_reset_email(to_email, user_name, code):
             },
             {'Authorization': f'Bearer {resend_key}'},
         )
-
-    brevo_key = os.environ.get('BREVO_API_KEY', '').strip()
-    if brevo_key:
-        sender_email = os.environ.get('MAIL_FROM_EMAIL', os.environ.get('MAIL_USERNAME', '')).strip()
-        sender_name = os.environ.get('MAIL_FROM_NAME', 'CMDI Canteen Portal').strip()
-        if not sender_email:
-            return False, 'MAIL_FROM_EMAIL is required for Brevo.'
-        return _post_json(
-            'https://api.brevo.com/v3/smtp/email',
-            {
-                'sender': {'name': sender_name, 'email': sender_email},
-                'to': [{'email': to_email, 'name': user_name}],
-                'subject': subject,
-                'textContent': body_text,
-                'htmlContent': body_html,
-            },
-            {'api-key': brevo_key},
-        )
-
-    mail_user = os.environ.get('MAIL_USERNAME', '').strip()
-    mail_pass = os.environ.get('MAIL_PASSWORD', '').strip()
-    if mail_user and mail_pass:
-        smtp_server = os.environ.get('MAIL_SERVER', 'smtp.gmail.com').strip()
-        smtp_port = int(os.environ.get('MAIL_PORT', '465'))
-        sender = os.environ.get('MAIL_FROM', mail_user).strip()
-        msg = EmailMessage()
-        msg['Subject'] = subject
-        msg['From'] = sender
-        msg['To'] = to_email
-        msg.set_content(body_text)
-        msg.add_alternative(body_html, subtype='html')
-        try:
-            context = ssl.create_default_context()
-            if smtp_port == 465:
-                with smtplib.SMTP_SSL(smtp_server, smtp_port, context=context, timeout=15) as server:
-                    server.login(mail_user, mail_pass)
-                    server.send_message(msg)
-            else:
-                with smtplib.SMTP(smtp_server, smtp_port, timeout=15) as server:
-                    server.starttls(context=context)
-                    server.login(mail_user, mail_pass)
-                    server.send_message(msg)
+        if ok:
             return True, None
-        except Exception as e:
-            return False, str(e)
+        errors.append(f'Resend: {err}')
 
-    return False, 'Email service is not configured.'
+    return False, ' | '.join(errors) if errors else 'Email service is not configured.'
 
 
 @app.route('/logout')
