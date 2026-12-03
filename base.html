@@ -42,6 +42,7 @@
               </li>
               <li class="nav-item"><a class="nav-link" href="{{ url_for('admin_menu') }}"><i class="bi bi-card-list me-1"></i>Menu Items</a></li>
               <li class="nav-item"><a class="nav-link" href="{{ url_for('admin_users') }}"><i class="bi bi-people me-1"></i>Students</a></li>
+              <li class="nav-item"><a class="nav-link" href="{{ url_for('admin_qr') }}"><i class="bi bi-qr-code me-1"></i>QR Poster</a></li>
             {% else %}
               <li class="nav-item"><a class="nav-link" href="{{ url_for('menu') }}"><i class="bi bi-book me-1"></i>Food Menu</a></li>
               <li class="nav-item"><a class="nav-link" href="{{ url_for('orders') }}"><i class="bi bi-receipt me-1"></i>My Orders</a></li>
@@ -57,6 +58,49 @@
 
         <ul class="navbar-nav align-items-lg-center">
           {% if current_user %}
+            <!-- Notifications Bell Dropdown -->
+            <li class="nav-item dropdown me-lg-2">
+              <a class="nav-link position-relative d-inline-flex align-items-center" href="#" id="notifBellBtn" role="button" data-bs-toggle="dropdown" aria-expanded="false" title="Notifications">
+                <i class="bi bi-bell-fill fs-5"></i>
+                <span id="notifBadge"
+                      class="position-absolute top-0 start-100 translate-middle badge rounded-pill {% if not unread_notifications_count %}d-none{% endif %}"
+                      style="background:var(--cmdi-orange); font-size:0.65rem;">
+                  {{ unread_notifications_count }}
+                </span>
+              </a>
+              <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 p-0 overflow-hidden" style="border-radius:14px; width:330px; max-width:92vw;">
+                <li class="px-3 py-2 border-bottom d-flex justify-content-between align-items-center bg-light">
+                  <span class="fw-700 small" style="color:var(--cmdi-blue);"><i class="bi bi-bell me-1"></i>Notifications</span>
+                  <form method="POST" action="{{ url_for('read_all_notifications') }}" class="m-0">
+                    <button type="submit" class="btn btn-link btn-sm p-0 text-decoration-none fw-600" style="font-size:0.75rem; color:var(--cmdi-orange);">Mark all read</button>
+                  </form>
+                </li>
+                <li>
+                  <div id="notifListContainer" style="max-height: 320px; overflow-y: auto;">
+                    {% for n in notifications %}
+                      <a href="{{ url_for('read_notification', notif_id=n.id) }}"
+                         class="dropdown-item py-2 px-3 border-bottom text-wrap {% if not n.is_read %}bg-light fw-semibold{% endif %}"
+                         style="white-space: normal;">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                          <div class="small fw-bold" style="color:var(--cmdi-blue);">{{ n.title }}</div>
+                          {% if not n.is_read %}
+                            <span class="rounded-circle flex-shrink-0 mt-1" style="width:8px;height:8px;background:var(--cmdi-orange);"></span>
+                          {% endif %}
+                        </div>
+                        <div class="text-muted" style="font-size:0.78rem;">{{ n.message }}</div>
+                        <div class="text-muted mt-1" style="font-size:0.7rem;">{{ n.created_at[:16].replace('T', ' ') }}</div>
+                      </a>
+                    {% else %}
+                      <div class="text-center py-4 text-muted small">
+                        <i class="bi bi-bell-slash d-block fs-4 mb-1"></i>
+                        No notifications yet.
+                      </div>
+                    {% endfor %}
+                  </div>
+                </li>
+              </ul>
+            </li>
+
             <li class="nav-item dropdown">
               <a class="nav-link dropdown-toggle d-flex align-items-center gap-2" href="#" role="button" data-bs-toggle="dropdown">
                 <div class="rounded-circle d-flex align-items-center justify-content-center" style="width:32px;height:32px;background:var(--cmdi-orange);font-weight:700;font-size:0.85rem;">
@@ -82,47 +126,3 @@
             </li>
           {% else %}
             <li class="nav-item"><a class="nav-link" href="{{ url_for('login') }}"><i class="bi bi-box-arrow-in-right me-1"></i>Login</a></li>
-            <li class="nav-item ms-2"><a class="btn btn-sm fw-600 px-3 py-2" href="{{ url_for('register') }}" style="background:var(--cmdi-orange);color:#fff;border-radius:8px;">Create Account</a></li>
-          {% endif %}
-        </ul>
-      </div>
-    </div>
-  </nav>
-
-  <!-- Main Content -->
-  <main class="container my-4">
-    {% with messages = get_flashed_messages(with_categories=true) %}
-      {% if messages %}
-        {% for category, message in messages %}
-          <div class="alert alert-{{ category if category != 'error' else 'danger' }} alert-dismissible fade show shadow-sm d-flex align-items-center" role="alert" style="border-radius:12px; border-left: 4px solid;">
-            <i class="bi {% if category == 'success' %}bi-check-circle-fill text-success{% elif category == 'danger' or category == 'error' %}bi-exclamation-triangle-fill text-danger{% elif category == 'warning' %}bi-exclamation-circle-fill text-warning{% else %}bi-info-circle-fill text-primary{% endif %} me-2 fs-5"></i>
-            <div class="flex-grow-1">{{ message }}</div>
-            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-          </div>
-        {% endfor %}
-      {% endif %}
-    {% endwith %}
-
-    {% block content %}{% endblock %}
-  </main>
-
-  <!-- Footer -->
-  <footer>
-    <div class="container">
-      <div class="d-flex flex-column flex-md-row justify-content-between align-items-center gap-2 text-center text-md-start">
-        <div>
-          <strong>🏫 CMDI Canteen Portal</strong>
-          <span style="opacity:0.6;"> &mdash; CARD-MRI Development Institute, Inc.</span>
-        </div>
-        <div class="d-flex align-items-center gap-3">
-          <span class="badge"><i class="bi bi-database me-1"></i>{{ db_type }}</span>
-          <span style="opacity:0.6;">&copy; {{ now_year }} CMDI</span>
-        </div>
-      </div>
-    </div>
-  </footer>
-
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-  {% block scripts %}{% endblock %}
-</body>
-</html>
