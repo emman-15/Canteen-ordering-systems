@@ -37,10 +37,10 @@
       <div class="d-flex gap-3 align-items-start">
         <i class="bi bi-lightning-charge-fill text-success fs-3"></i>
         <div>
-          {% if paymongo_enabled %}
-            <h6 class="fw-bold mb-1">Automatic PayMongo Checkout ({{ 'Test Mode' if paymongo_mode == 'test' else 'Live' }})</h6>
+          {% if gateway_enabled %}
+            <h6 class="fw-bold mb-1">Automatic {{ gateway_label }} Checkout ({{ 'Test Mode' if gateway_mode == 'test' else 'Live' }})</h6>
             <p class="small text-muted mb-0">
-              Select <strong>GCash</strong> or <strong>Maya</strong> and submit your amount (minimum ₱20.00). You will be redirected to PayMongo Checkout, and your wallet will be credited automatically once paid — no Reference # required! For Cash top-ups, pay at the Canteen Counter.
+              Select <strong>GCash</strong> or <strong>Maya</strong> and submit your amount{% if active_gateway == 'paymongo' %} (minimum ₱20.00){% endif %}. You will be redirected to {{ gateway_label }} Checkout, and your wallet will be credited automatically once paid — no Reference # required! For Cash top-ups, pay at the Canteen Counter.
             </p>
           {% else %}
             <h6 class="fw-bold mb-1">Instant GCash &amp; Maya Credit</h6>
@@ -89,13 +89,13 @@
             </div>
           </div>
 
-          {% if paymongo_enabled %}
+          {% if gateway_enabled %}
             <div id="walletPaymongoBox" class="p-3 mb-3 rounded-3 border bg-light text-center">
               <div class="fw-bold small mb-1" style="color:var(--cmdi-blue);">
-                <i class="bi bi-shield-lock-fill text-success me-1"></i>PayMongo Secure Checkout
+                <i class="bi bi-shield-lock-fill text-success me-1"></i>{{ gateway_label }} Secure Checkout
               </div>
               <div class="small text-muted">
-                You will be redirected to <strong>PayMongo</strong> to authorize your GCash / Maya payment (min ₱20.00). Funds are credited automatically!
+                You will be redirected to <strong>{{ gateway_label }}</strong> to authorize your GCash / Maya payment{% if active_gateway == 'paymongo' %} (min ₱20.00){% endif %}. Funds are credited automatically!
               </div>
             </div>
             <div id="walletQrGcash" class="d-none"></div>
@@ -208,7 +208,7 @@
                     {% if tx.reference_number.startswith('CASH-') %}
                       <span class="text-muted fw-normal fst-italic">No Ref (Cash)</span>
                     {% elif tx.reference_number.startswith('PM-PENDING-') %}
-                      <span class="text-muted fw-normal fst-italic">Awaiting PayMongo</span>
+                      <span class="text-muted fw-normal fst-italic">Awaiting {{ gateway_label if gateway_enabled else 'Gateway' }}</span>
                     {% else %}
                       {{ tx.reference_number }}
                     {% endif %}
