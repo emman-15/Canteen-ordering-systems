@@ -35,11 +35,11 @@
     <!-- Quick Info Notice -->
     <div class="card border-0 bg-light p-3 rounded-3 shadow-sm">
       <div class="d-flex gap-3 align-items-start">
-        <i class="bi bi-shield-check text-success fs-3"></i>
+        <i class="bi bi-lightning-charge-fill text-success fs-3"></i>
         <div>
-          <h6 class="fw-bold mb-1">Admin Approval Required</h6>
+          <h6 class="fw-bold mb-1">Instant GCash &amp; Maya Credit</h6>
           <p class="small text-muted mb-0">
-            Scan the Canteen GCash or Maya QR code (or pay Cash at the Canteen Counter), then submit your top-up request with the reference number. Your balance will be credited once verified by the admin.
+            Scan the Canteen GCash or Maya QR code and enter your Reference Number for instant automatic wallet credit. For Cash top-ups, no Reference Number is needed — just pay at the Canteen Counter.
           </p>
         </div>
       </div>
@@ -112,7 +112,7 @@
           </div>
 
           <div id="walletCashNote" class="p-3 mb-3 rounded-3 border bg-light text-center small text-muted d-none">
-            Hand your cash payment to the Canteen Counter and enter the receipt/stub reference number below.
+            Hand your cash payment to the Canteen Counter. No reference number is required for Cash top-ups.
           </div>
 
           <!-- Preset Amount Chips -->
@@ -137,8 +137,8 @@
             <div class="form-text small">Enter amount from ₱1.00 to ₱10,000.00.</div>
           </div>
 
-          <!-- Reference Number Input -->
-          <div class="mb-4">
+          <!-- Reference Number Input (Hidden & not required for Cash) -->
+          <div class="mb-4" id="walletRefGroup">
             <label for="referenceInput" class="form-label fw-bold">
               4. Reference Number <span class="text-danger">*</span>
             </label>
@@ -147,7 +147,7 @@
               <input type="text" name="reference_number" id="referenceInput" class="form-control"
                      placeholder="e.g. 1002345678912" minlength="4" maxlength="50" required>
             </div>
-            <div class="form-text small">Required: Enter the reference number from your GCash, Maya, or Canteen Counter cash receipt.</div>
+            <div class="form-text small">Enter the Reference Number from your GCash or Maya receipt to credit your wallet instantly.</div>
           </div>
 
           <button type="submit" class="btn btn-success btn-lg w-100 py-3 fw-bold shadow-sm">
@@ -184,7 +184,13 @@
                 <tr>
                   <td class="ps-4 small text-muted">{{ tx.created_at[:16].replace('T', ' ') }}</td>
                   <td><span class="badge bg-primary-subtle text-primary border border-primary-subtle">{{ tx.provider }}</span></td>
-                  <td class="fw-semibold font-monospace">{{ tx.reference_number }}</td>
+                  <td class="fw-semibold font-monospace">
+                    {% if tx.reference_number.startswith('CASH-') %}
+                      <span class="text-muted fw-normal fst-italic">No Ref (Cash)</span>
+                    {% else %}
+                      {{ tx.reference_number }}
+                    {% endif %}
+                  </td>
                   <td>
                     {% if tx.status == 'approved' %}
                       <span class="badge bg-success-subtle text-success border border-success-subtle">Approved</span>
@@ -220,9 +226,17 @@ function setAmount(val) {
 function toggleWalletQR() {
   const isGcash = document.getElementById('provGcash').checked;
   const isMaya = document.getElementById('provMaya').checked;
+  const isCash = !isGcash && !isMaya;
   document.getElementById('walletQrGcash').classList.toggle('d-none', !isGcash);
   document.getElementById('walletQrMaya').classList.toggle('d-none', !isMaya);
-  document.getElementById('walletCashNote').classList.toggle('d-none', isGcash || isMaya);
+  document.getElementById('walletCashNote').classList.toggle('d-none', !isCash);
+  const refGroup = document.getElementById('walletRefGroup');
+  const refInput = document.getElementById('referenceInput');
+  if (refGroup && refInput) {
+    refGroup.classList.toggle('d-none', isCash);
+    refInput.required = !isCash;
+    if (isCash) refInput.value = '';
+  }
 }
 document.addEventListener('DOMContentLoaded', toggleWalletQR);
 </script>
