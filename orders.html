@@ -41,7 +41,7 @@
                 </div>
                 <div class="step-item {% if order.status in ('preparing', 'ready', 'completed') %}active{% endif %}">
                   <div class="step-dot"><i class="bi bi-fire"></i></div>
-                  <div class="step-label">Cooking</div>
+                  <div class="step-label">Preparing</div>
                 </div>
                 <div class="step-item {% if order.status in ('ready', 'completed') %}active{% endif %}">
                   <div class="step-dot"><i class="bi bi-bell"></i></div>
@@ -130,16 +130,11 @@
               <span class="fw-bold fs-5 text-success">₱{{ '%.2f'|format(order.total) }}</span>
             </div>
 
-            {% if order.payment_method in ('gcash', 'maya') and order.payment_status in ('awaiting_payment', 'pending_verification') and order.status != 'cancelled' %}
+            {% if order.payment_method in ('gcash', 'maya') and order.payment_status == 'awaiting_payment' and order.status != 'cancelled' %}
               <div class="d-flex gap-2">
                 <a href="{{ url_for('order_pay', order_id=order.id) }}"
-                   class="btn btn-sm {% if order.payment_status == 'awaiting_payment' %}btn-primary fw-semibold{% else %}btn-outline-primary{% endif %}">
-                  <i class="bi bi-qr-code-scan me-1"></i>
-                  {% if order.payment_status == 'awaiting_payment' %}
-                    Pay via QR &amp; Enter Ref #
-                  {% else %}
-                    View QR / Update Ref #
-                  {% endif %}
+                   class="btn btn-sm btn-primary fw-semibold">
+                  <i class="bi bi-qr-code-scan me-1"></i>Pay via QR &amp; Enter Ref #
                 </a>
                 {% if order.status == 'pending' %}
                   <form method="POST" action="{{ url_for('cancel_order', order_id=order.id) }}" onsubmit="return confirm('Cancel this order?');">
