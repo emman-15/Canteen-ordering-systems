@@ -882,21 +882,25 @@ def checkout():
         user.wallet_balance -= total
         payment_reference = ''
     elif payment_method in ('gcash', 'maya'):
-        if not payment_reference or len(payment_reference) < 4:
-            flash(f'Please enter a valid {payment_method.upper()} reference number (at least 4 characters).', 'danger')
-            return redirect(url_for('checkout'))
-        dup_order = Order.query.filter(
-            db.func.lower(Order.payment_reference) == payment_reference.lower(),
-            Order.status != 'cancelled',
-        ).first()
-        dup_tx = WalletTransaction.query.filter(
-            db.func.lower(WalletTransaction.reference_number) == payment_reference.lower(),
-            WalletTransaction.status != 'rejected',
-        ).first()
-        if dup_order or dup_tx:
-            flash('This payment reference number has already been used. Please enter a new reference number.', 'danger')
-            return redirect(url_for('checkout'))
-        payment_status = 'pending_verification'
+        if payment_reference:
+            if len(payment_reference) < 4:
+                flash(f'Please enter a valid {payment_method.upper()} reference number (at least 4 characters).', 'danger')
+                return redirect(url_for('checkout'))
+            dup_order = Order.query.filter(
+                db.func.lower(Order.payment_reference) == payment_reference.lower(),
+                Order.status != 'cancelled',
+            ).first()
+            dup_tx = WalletTransaction.query.filter(
+                db.func.lower(WalletTransaction.reference_number) == payment_reference.lower(),
+                WalletTransaction.status != 'rejected',
+            ).first()
+            if dup_order or dup_tx:
+                flash('This payment reference number has already been used. Please enter a new reference number.', 'danger')
+                return redirect(url_for('checkout'))
+            payment_status = 'pending_verification'
+        else:
+            payment_status = 'awaiting_payment'
+            payment_reference = ''
     elif payment_method == 'cash':
         payment_status = 'pending'
         payment_reference = ''
@@ -940,8 +944,58 @@ def checkout():
     )
     db.session.commit()
     save_cart({})
+    if payment_status == 'awaiting_payment':
+        flash(f'Order #{new_order.id} placed! Scan the Canteen {payment_method.upper()} QR or send to the account number below, then submit your Reference Number.', 'info')
+        return redirect(url_for('order_pay', order_id=new_order.id))
     flash(f'Order #{new_order.id} placed successfully!', 'success')
     return redirect(url_for('orders'))
+
+
+@app.route('/orders/<int:order_id>/pay', methods=['GET', 'POST'])
+@login_required
+def order_pay(order_id):
+    user = current_user()
+    order = Order.query.filter_by(id=order_id, user_id=user.id).first()
+    if not order:
+        flash('Order not found.', 'danger')
+        return redirect(url_for('orders'))
+    if order.payment_method not in ('gcash', 'maya'):
+        return redirect(url_for('orders'))
+    setting = get_payment_settings().get(order.payment_method)
+    if request.method == 'POST':
+        if order.status == 'cancelled':
+            flash('This order was cancelled.', 'warning')
+            return redirect(url_for('orders'))
+        if order.payment_status == 'paid':
+            flash(f'Order #{order.id} is already paid.', 'info')
+            return redirect(url_for('orders'))
+        payment_reference = request.form.get('payment_reference', '').strip()
+        if not payment_reference or len(payment_reference) < 4:
+            flash(f'Please enter a valid {order.payment_method.upper()} reference number (at least 4 characters).', 'danger')
+            return redirect(url_for('order_pay', order_id=order.id))
+        dup_order = Order.query.filter(
+            Order.id != order.id,
+            db.func.lower(Order.payment_reference) == payment_reference.lower(),
+            Order.status != 'cancelled',
+        ).first()
+        dup_tx = WalletTransaction.query.filter(
+            db.func.lower(WalletTransaction.reference_number) == payment_reference.lower(),
+            WalletTransaction.status != 'rejected',
+        ).first()
+        if dup_order or dup_tx:
+            flash('This payment reference number has already been used. Please enter a new reference number.', 'danger')
+            return redirect(url_for('order_pay', order_id=order.id))
+        order.payment_reference = payment_reference
+        order.payment_status = 'pending_verification'
+        notify_admins(
+            f'Payment Ref for Order #{order.id}',
+            f'{user.name} submitted {order.payment_method.upper()} Ref: {payment_reference} for Order #{order.id} (P{order.total:.2f}).',
+            url_for('admin_orders'),
+        )
+        db.session.commit()
+        flash(f'Submitted {order.payment_method.upper()} Reference #{payment_reference} for Order #{order.id}! Please wait for admin verification.', 'success')
+        return redirect(url_for('orders'))
+    return render_template('order_pay.html', order=order, setting=setting)
 
 
 @app.route('/orders')
@@ -1047,11 +1101,8 @@ def admin_dashboard():
         .filter(WalletTransaction.status == 'approved').scalar() or 0.0
     )
     revenue = float(db.session.query(db.func.coalesce(db.func.sum(Order.total), 0.0)).filter(Order.status != 'cancelled').scalar() or 0.0)
-    recent_orders = Order.query.order_by(Order.created_at.desc()).limit(8).all()
-    recent_topups = WalletTransaction.query.order_by(
-        db.case((WalletTransaction.status == 'pending', 0), else_=1),
-        WalletTransaction.created_at.desc()
-    ).limit(6).all()
+    recent_orders = Order.query.filter(Order.status.in_(['pending', 'preparing', 'ready'])).order_by(Order.created_at.desc()).limit(8).all()
+    recent_topups = WalletTransaction.query.filter_by(status='pending').order_by(WalletTransaction.created_at.desc()).limit(6).all()
     return render_template('admin_dashboard.html',
                            total_users=total_users, total_items=total_items,
                            total_orders=total_orders, pending_orders=pending_orders,
@@ -1065,19 +1116,32 @@ def admin_dashboard():
 @login_required
 @admin_required
 def admin_topups():
-    status_filter = request.args.get('status', 'all')
-    query = WalletTransaction.query
-    if status_filter in ('pending', 'approved', 'rejected'):
-        query = query.filter_by(status=status_filter)
-    transactions = query.order_by(
-        db.case((WalletTransaction.status == 'pending', 0), else_=1),
-        WalletTransaction.created_at.desc()
-    ).all()
+    tab = request.args.get('tab', '').strip().lower()
+    status_filter = request.args.get('status', 'all').strip().lower()
+    if not tab:
+        tab = 'history' if status_filter in ('approved', 'rejected') else 'pending'
+    if tab not in ('pending', 'history'):
+        tab = 'pending'
+
+    if tab == 'pending':
+        query = WalletTransaction.query.filter_by(status='pending')
+        status_filter = 'pending'
+    else:
+        if status_filter in ('approved', 'rejected'):
+            query = WalletTransaction.query.filter_by(status=status_filter)
+        else:
+            query = WalletTransaction.query.filter(WalletTransaction.status.in_(['approved', 'rejected']))
+            status_filter = 'all'
+
+    transactions = query.order_by(WalletTransaction.created_at.desc()).all()
     pending_count = WalletTransaction.query.filter_by(status='pending').count()
+    history_count = WalletTransaction.query.filter(WalletTransaction.status.in_(['approved', 'rejected'])).count()
     return render_template('admin_topups.html',
                            transactions=transactions,
+                           active_tab=tab,
                            active_status=status_filter,
                            pending_count=pending_count,
+                           history_count=history_count,
                            payment_settings=get_payment_settings())
 
 
@@ -1155,15 +1219,41 @@ def admin_topup_reject(tx_id):
 @login_required
 @admin_required
 def admin_orders():
-    status_filter = request.args.get('status', 'all')
-    type_filter = request.args.get('type', 'all')
-    query = Order.query
-    if status_filter != 'all':
-        query = query.filter_by(status=status_filter)
-    if type_filter != 'all':
+    tab = request.args.get('tab', '').strip().lower()
+    status_filter = request.args.get('status', 'all').strip().lower()
+    type_filter = request.args.get('type', 'all').strip().lower()
+    if not tab:
+        tab = 'history' if status_filter in ('completed', 'cancelled') else 'active'
+    if tab not in ('active', 'history'):
+        tab = 'active'
+
+    if tab == 'active':
+        query = Order.query.filter(Order.status.in_(['pending', 'preparing', 'ready']))
+        if status_filter in ('pending', 'preparing', 'ready'):
+            query = query.filter_by(status=status_filter)
+        else:
+            status_filter = 'all'
+    else:
+        query = Order.query.filter(Order.status.in_(['completed', 'cancelled']))
+        if status_filter in ('completed', 'cancelled'):
+            query = query.filter_by(status=status_filter)
+        else:
+            status_filter = 'all'
+
+    if type_filter in ('pickup', 'delivery'):
         query = query.filter_by(order_type=type_filter)
-    return render_template('admin_orders.html', orders=query.order_by(Order.created_at.desc()).all(),
-                           active_status=status_filter, active_type=type_filter)
+    else:
+        type_filter = 'all'
+
+    active_count = Order.query.filter(Order.status.in_(['pending', 'preparing', 'ready'])).count()
+    history_count = Order.query.filter(Order.status.in_(['completed', 'cancelled'])).count()
+    return render_template('admin_orders.html',
+                           orders=query.order_by(Order.created_at.desc()).all(),
+                           active_tab=tab,
+                           active_status=status_filter,
+                           active_type=type_filter,
+                           active_count=active_count,
+                           history_count=history_count)
 
 
 @app.route('/admin/orders/status/<int:order_id>', methods=['POST'])
