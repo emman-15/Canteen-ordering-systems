@@ -897,7 +897,7 @@ def checkout():
             if dup_order or dup_tx:
                 flash('This payment reference number has already been used. Please enter a new reference number.', 'danger')
                 return redirect(url_for('checkout'))
-            payment_status = 'pending_verification'
+            payment_status = 'paid'
         else:
             payment_status = 'awaiting_payment'
             payment_reference = ''
@@ -986,14 +986,14 @@ def order_pay(order_id):
             flash('This payment reference number has already been used. Please enter a new reference number.', 'danger')
             return redirect(url_for('order_pay', order_id=order.id))
         order.payment_reference = payment_reference
-        order.payment_status = 'pending_verification'
+        order.payment_status = 'paid'
         notify_admins(
-            f'Payment Ref for Order #{order.id}',
-            f'{user.name} submitted {order.payment_method.upper()} Ref: {payment_reference} for Order #{order.id} (P{order.total:.2f}).',
+            f'Payment Received for Order #{order.id}',
+            f'{user.name} paid Order #{order.id} (P{order.total:.2f}) via {order.payment_method.upper()} (Ref: {payment_reference}).',
             url_for('admin_orders'),
         )
         db.session.commit()
-        flash(f'Submitted {order.payment_method.upper()} Reference #{payment_reference} for Order #{order.id}! Please wait for admin verification.', 'success')
+        flash(f'{order.payment_method.upper()} payment confirmed (Ref: {payment_reference}) for Order #{order.id}!', 'success')
         return redirect(url_for('orders'))
     return render_template('order_pay.html', order=order, setting=setting)
 
@@ -1015,7 +1015,7 @@ def cancel_order(order_id):
         flash('Order not found.', 'danger')
         return redirect(url_for('orders'))
     if order.status != 'pending':
-        flash('Only pending orders can be cancelled.', 'warning')
+        flash('Only pending orders (before preparing) can be cancelled.', 'warning')
         return redirect(url_for('orders'))
     if order.payment_method == 'wallet' and order.payment_status == 'paid':
         user.wallet_balance += order.total
@@ -1048,34 +1048,71 @@ def wallet():
         except ValueError:
             amount = 0.0
         provider = request.form.get('provider', 'GCash').strip() or 'GCash'
+        if provider not in ('GCash', 'Maya', 'Cash'):
+            provider = 'GCash'
         reference_number = request.form.get('reference_number', '').strip()
+
         if amount <= 0 or amount > 10000:
             flash('Please enter a valid amount between P1.00 and P10,000.00.', 'danger')
-        elif not reference_number or len(reference_number) < 4:
-            flash('Please enter a valid payment reference number (at least 4 characters).', 'danger')
-        elif WalletTransaction.query.filter(
-            db.func.lower(WalletTransaction.reference_number) == reference_number.lower()
-        ).first():
-            flash('This reference number has already been used. Please enter a new reference number.', 'danger')
+        elif provider in ('GCash', 'Maya'):
+            if not reference_number or len(reference_number) < 4:
+                flash(f'Please enter a valid {provider} payment reference number (at least 4 characters).', 'danger')
+            elif WalletTransaction.query.filter(
+                db.func.lower(WalletTransaction.reference_number) == reference_number.lower(),
+                WalletTransaction.status != 'rejected',
+            ).first() or Order.query.filter(
+                db.func.lower(Order.payment_reference) == reference_number.lower(),
+                Order.status != 'cancelled',
+            ).first():
+                flash('This reference number has already been used. Please enter a new reference number.', 'danger')
+            else:
+                user.wallet_balance += amount
+                db.session.add(WalletTransaction(
+                    user_id=user.id,
+                    amount=amount,
+                    provider=provider,
+                    reference_number=reference_number,
+                    status='approved',
+                    created_at=datetime.utcnow().isoformat()
+                ))
+                add_notification(
+                    user.id,
+                    f'Top-Up Credited (+P{amount:.2f})',
+                    f'Your {provider} top-up (Ref: {reference_number}) was automatically credited to your wallet.',
+                    url_for('wallet'),
+                )
+                notify_admins(
+                    f'Wallet Top-Up (+P{amount:.2f})',
+                    f'{user.name} topped up P{amount:.2f} via {provider} (Ref: {reference_number}).',
+                    url_for('admin_topups', tab='history'),
+                )
+                db.session.commit()
+                flash(f'Top-up of P{amount:.2f} via {provider} (Ref: {reference_number}) credited automatically to your wallet!', 'success')
         else:
-            db.session.add(WalletTransaction(
-                user_id=user.id,
-                amount=amount,
-                provider=provider,
-                reference_number=reference_number,
-                status='pending',
-                created_at=datetime.utcnow().isoformat()
-            ))
-            notify_admins(
-                'New Top-Up Request',
-                f'{user.name} requested P{amount:.2f} via {provider} (Ref: {reference_number}).',
-                url_for('admin_topups'),
-            )
-            db.session.commit()
-            flash(
-                f'Top-up request for P{amount:.2f} via {provider} (Ref: {reference_number}) submitted! Please wait for admin approval.',
-                'info'
-            )
+            # Cash top-up: reference number is not required; wait for cashier/admin counter confirmation
+            if reference_number and len(reference_number) < 4:
+                flash('Receipt reference number must be at least 4 characters if provided.', 'danger')
+            elif reference_number and WalletTransaction.query.filter(
+                db.func.lower(WalletTransaction.reference_number) == reference_number.lower()
+            ).first():
+                flash('This reference number has already been used. Please leave it blank for Cash or use another.', 'danger')
+            else:
+                db_ref = reference_number if reference_number else f'CASH-{secrets.token_hex(4).upper()}'
+                db.session.add(WalletTransaction(
+                    user_id=user.id,
+                    amount=amount,
+                    provider='Cash',
+                    reference_number=db_ref,
+                    status='pending',
+                    created_at=datetime.utcnow().isoformat()
+                ))
+                notify_admins(
+                    'New Cash Top-Up Request',
+                    f'{user.name} requested P{amount:.2f} via Cash (Counter).',
+                    url_for('admin_topups'),
+                )
+                db.session.commit()
+                flash(f'Cash top-up request for P{amount:.2f} submitted! Please pay at the canteen counter for approval.', 'info')
         return redirect(url_for('wallet'))
     transactions = WalletTransaction.query.filter_by(user_id=user.id).order_by(WalletTransaction.created_at.desc()).all()
     return render_template('wallet.html', transactions=transactions,
@@ -1262,20 +1299,16 @@ def admin_orders():
 def admin_order_status(order_id):
     order = Order.query.get(order_id)
     new_status = request.form.get('status')
-    if order and new_status in ('pending', 'preparing', 'ready', 'completed', 'cancelled'):
-        if new_status == 'cancelled' and order.status != 'cancelled':
-            restore_order_stock(order)
-            if order.payment_method == 'wallet' and order.payment_status == 'paid':
-                order.user.wallet_balance += order.total
-                order.payment_status = 'refunded'
-                flash(f'Order #{order.id} cancelled. P{order.total:.2f} refunded to {order.user.name}.', 'info')
+    if new_status == 'cancelled':
+        flash('Only the customer can cancel a pending order before it is prepared.', 'warning')
+        return redirect(request.referrer or url_for('admin_orders'))
+    if order and new_status in ('pending', 'preparing', 'ready', 'completed'):
         order.status = new_status
         status_messages = {
             'pending': ('Order Status: Pending', f'Order #{order.id} is pending confirmation.'),
             'preparing': (f'Order #{order.id} is Preparing', f'The kitchen is now preparing your Order #{order.id}.'),
             'ready': (f'Order #{order.id} is Ready!', f'Your Order #{order.id} is ready for {"delivery" if order.order_type == "delivery" else "pickup"}!'),
             'completed': (f'Order #{order.id} Completed', f'Your Order #{order.id} has been completed. Enjoy your meal!'),
-            'cancelled': (f'Order #{order.id} Cancelled', f'Your Order #{order.id} was cancelled by the admin.'),
         }
         n_title, n_msg = status_messages[new_status]
         add_notification(order.user_id, n_title, n_msg, url_for('orders'))
@@ -1419,7 +1452,11 @@ def admin_menu_delete(item_id):
 @admin_required
 def admin_users():
     users = User.query.filter_by(role='user').order_by(User.name).all()
-    return render_template('admin_users.html', users=users)
+    latest_txs = {}
+    for u in users:
+        latest_tx = WalletTransaction.query.filter_by(user_id=u.id).order_by(WalletTransaction.id.desc()).first()
+        latest_txs[u.id] = latest_tx
+    return render_template('admin_users.html', users=users, latest_txs=latest_txs)
 
 
 @app.route('/admin/users/topup/<int:user_id>', methods=['POST'])
@@ -1434,30 +1471,32 @@ def admin_user_topup(user_id):
     reference_number = request.form.get('reference_number', '').strip()
     if not user or amount <= 0 or amount > 10000:
         flash('Invalid user or amount.', 'danger')
-    elif not reference_number or len(reference_number) < 4:
-        flash('Please enter a valid reference number (at least 4 characters).', 'danger')
-    elif WalletTransaction.query.filter(
+    elif reference_number and len(reference_number) < 4:
+        flash('Reference number must be at least 4 characters if provided.', 'danger')
+    elif reference_number and WalletTransaction.query.filter(
         db.func.lower(WalletTransaction.reference_number) == reference_number.lower()
     ).first():
         flash('This reference number has already been used.', 'danger')
     else:
+        db_ref = reference_number if reference_number else f'CASH-{secrets.token_hex(4).upper()}'
         user.wallet_balance += amount
         db.session.add(WalletTransaction(
             user_id=user.id,
             amount=amount,
             provider='Admin Counter',
-            reference_number=reference_number,
+            reference_number=db_ref,
             status='approved',
             created_at=datetime.utcnow().isoformat()
         ))
+        ref_note = f' (Ref: {reference_number})' if reference_number else ' (Counter Cash)'
         add_notification(
             user.id,
             f'Wallet Credited (+P{amount:.2f})',
-            f'Admin added P{amount:.2f} to your wallet (Ref: {reference_number}).',
+            f'Admin added P{amount:.2f} to your wallet{ref_note}.',
             url_for('wallet'),
         )
         db.session.commit()
-        flash(f'Added P{amount:.2f} to {user.name}\'s wallet (Ref: {reference_number}).', 'success')
+        flash(f'Added P{amount:.2f} to {user.name}\'s wallet{ref_note}.', 'success')
     return redirect(url_for('admin_users'))
 
 
