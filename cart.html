@@ -82,10 +82,10 @@
 
     <div class="card shadow-sm border-0 bg-light">
       <div class="card-body p-3">
-        {% if paymongo_enabled %}
-          <h6 class="fw-bold mb-2"><i class="bi bi-shield-lock-fill text-success me-2"></i>PayMongo Automatic GCash &amp; Maya</h6>
+        {% if gateway_enabled %}
+          <h6 class="fw-bold mb-2"><i class="bi bi-shield-lock-fill text-success me-2"></i>{{ gateway_label }} Automatic GCash &amp; Maya</h6>
           <p class="small text-muted mb-0">
-            Select <strong>GCash</strong> or <strong>Maya</strong> and click <strong>Confirm &amp; Place Order</strong>. You will be redirected to PayMongo Checkout (min ₱20.00) and returned here automatically as <strong>Paid</strong>!
+            Select <strong>GCash</strong> or <strong>Maya</strong> and click <strong>Confirm &amp; Place Order</strong>. You will be redirected to {{ gateway_label }} Checkout{% if active_gateway == 'paymongo' %} (min ₱20.00){% endif %} and returned here automatically as <strong>Paid</strong>!
           </p>
         {% else %}
           <h6 class="fw-bold mb-2"><i class="bi bi-qr-code-scan text-primary me-2"></i>Paying with GCash or Maya?</h6>
@@ -177,10 +177,10 @@
                 <input class="form-check-input" type="radio" name="payment_method" id="payGcash" value="gcash" onchange="togglePaymentMethod()">
                 <label class="form-check-label ms-2 fw-semibold" for="payGcash">
                   <i class="bi bi-phone text-primary me-1"></i>
-                  {% if paymongo_enabled %}GCash (via PayMongo){% else %}GCash (Scan QR &amp; Ref #){% endif %}
+                  {% if gateway_enabled %}GCash (via {{ gateway_label }}){% else %}GCash (Scan QR &amp; Ref #){% endif %}
                 </label>
               </div>
-              <span class="badge bg-primary-subtle text-primary">{% if paymongo_enabled %}PayMongo Auto{% else %}QR + Ref #{% endif %}</span>
+              <span class="badge bg-primary-subtle text-primary">{% if gateway_enabled %}{{ gateway_label }} Auto{% else %}QR + Ref #{% endif %}</span>
             </div>
 
             <!-- Maya -->
@@ -189,10 +189,10 @@
                 <input class="form-check-input" type="radio" name="payment_method" id="payMaya" value="maya" onchange="togglePaymentMethod()">
                 <label class="form-check-label ms-2 fw-semibold" for="payMaya">
                   <i class="bi bi-credit-card-2-back text-info me-1"></i>
-                  {% if paymongo_enabled %}Maya (via PayMongo){% else %}Maya (Scan QR &amp; Ref #){% endif %}
+                  {% if gateway_enabled %}Maya (via {{ gateway_label }}){% else %}Maya (Scan QR &amp; Ref #){% endif %}
                 </label>
               </div>
-              <span class="badge bg-info-subtle text-info">{% if paymongo_enabled %}PayMongo Auto{% else %}QR + Ref #{% endif %}</span>
+              <span class="badge bg-info-subtle text-info">{% if gateway_enabled %}{{ gateway_label }} Auto{% else %}QR + Ref #{% endif %}</span>
             </div>
 
             <!-- Cash on Pickup / Delivery -->
@@ -206,25 +206,25 @@
               <span class="badge bg-secondary-subtle text-secondary">Pay on pickup / delivery</span>
             </div>
 
-            <!-- E-Wallet Box (PayMongo Checkout or Fallback Canteen QR + Ref #) -->
+            <!-- E-Wallet Box (Gateway Checkout or Fallback Canteen QR + Ref #) -->
             {% set gcash_ps = payment_settings.get('gcash') %}
             {% set maya_ps = payment_settings.get('maya') %}
             <div id="ewalletPayBox" class="mt-3 p-3 border rounded-3 bg-light d-none">
-              {% if paymongo_enabled %}
+              {% if gateway_enabled %}
                 <div id="checkoutQrGcash" class="text-center d-none">
                   <div class="fw-bold small mb-1" style="color:var(--cmdi-blue);">
-                    <i class="bi bi-shield-lock-fill text-success me-1"></i>GCash via PayMongo ({{ 'Test Mode' if paymongo_mode == 'test' else 'Live' }})
+                    <i class="bi bi-shield-lock-fill text-success me-1"></i>GCash via {{ gateway_label }} ({{ 'Test Mode' if gateway_mode == 'test' else 'Live' }})
                   </div>
                   <div class="small text-muted">
-                    Click <strong>Confirm &amp; Place Order</strong> below to proceed to PayMongo Checkout and authorize your <strong>₱{{ '%.2f'|format(total) }}</strong> GCash payment.
+                    Click <strong>Confirm &amp; Place Order</strong> below to proceed to {{ gateway_label }} Checkout and authorize your <strong>₱{{ '%.2f'|format(total) }}</strong> GCash payment.
                   </div>
                 </div>
                 <div id="checkoutQrMaya" class="text-center d-none">
                   <div class="fw-bold small mb-1 text-info-emphasis">
-                    <i class="bi bi-shield-lock-fill text-success me-1"></i>Maya via PayMongo ({{ 'Test Mode' if paymongo_mode == 'test' else 'Live' }})
+                    <i class="bi bi-shield-lock-fill text-success me-1"></i>Maya via {{ gateway_label }} ({{ 'Test Mode' if gateway_mode == 'test' else 'Live' }})
                   </div>
                   <div class="small text-muted">
-                    Click <strong>Confirm &amp; Place Order</strong> below to proceed to PayMongo Checkout and authorize your <strong>₱{{ '%.2f'|format(total) }}</strong> Maya payment.
+                    Click <strong>Confirm &amp; Place Order</strong> below to proceed to {{ gateway_label }} Checkout and authorize your <strong>₱{{ '%.2f'|format(total) }}</strong> Maya payment.
                   </div>
                 </div>
                 <input type="hidden" name="payment_reference" id="paymentRefInput" value="">
