@@ -50,7 +50,7 @@
                   {% if ltx.reference_number.startswith('CASH-') %}
                     <span class="text-muted fst-italic">No Ref (Cash)</span>
                   {% elif ltx.reference_number.startswith('PM-PENDING-') %}
-                    <span class="text-muted fst-italic">Awaiting PayMongo</span>
+                    <span class="text-muted fst-italic">Awaiting {{ gateway_label if gateway_enabled else 'Gateway' }}</span>
                   {% else %}
                     <span class="font-monospace fw-semibold text-primary">{{ ltx.reference_number }}</span>
                   {% endif %}
