@@ -1,16 +1,87 @@
 {% extends 'base.html' %}
-{% block title %}Wallet Top-Up Approvals - CMDI Canteen Portal Admin{% endblock %}
+{% block title %}Wallet Top-Up Approvals &amp; QR Settings - CMDI Canteen Portal Admin{% endblock %}
 
 {% block content %}
 <div class="row align-items-center mb-4">
   <div class="col-md-7">
     <h2 class="fw-bold mb-1">💳 Wallet Top-Up Approvals</h2>
-    <p class="text-muted mb-0">Verify payment reference numbers and approve or reject student wallet top-up requests.</p>
+    <p class="text-muted mb-0">Verify payment reference numbers, approve or reject top-up requests, and configure Canteen GCash &amp; Maya QR codes.</p>
   </div>
   <div class="col-md-5 text-md-end mt-2 mt-md-0">
     <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-3 py-2">
       Pending Requests: {{ pending_count }}
     </span>
+  </div>
+</div>
+
+<!-- Canteen GCash & Maya QR Settings -->
+<div class="card shadow-sm border-0 mb-4">
+  <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+    <h5 class="mb-0 fw-bold"><i class="bi bi-qr-code-scan text-primary me-2"></i>Canteen GCash &amp; Maya QR Settings</h5>
+    <span class="badge bg-primary-subtle text-primary">Shown on Wallet &amp; Checkout</span>
+  </div>
+  <div class="card-body p-4">
+    <div class="row g-4">
+      {% for prov_key, prov_label, prov_color in [('gcash', 'GCash', 'primary'), ('maya', 'Maya', 'info')] %}
+        {% set ps = payment_settings.get(prov_key) %}
+        <div class="col-md-6">
+          <div class="border rounded-4 p-3 h-100 bg-light">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+              <span class="badge bg-{{ prov_color }} px-3 py-2 fw-bold">{{ prov_label }} Receiving Account</span>
+              {% if ps and is_image_src(ps.qr_image) %}
+                <span class="badge bg-success-subtle text-success">QR Active</span>
+              {% else %}
+                <span class="badge bg-secondary-subtle text-secondary">No QR Uploaded</span>
+              {% endif %}
+            </div>
+
+            <form method="POST" action="{{ url_for('admin_payment_settings') }}" enctype="multipart/form-data" class="qr-settings-form">
+              <input type="hidden" name="provider" value="{{ prov_key }}">
+              <input type="hidden" name="image_data" id="qrData_{{ prov_key }}">
+
+              <div class="d-flex gap-3 align-items-start mb-3">
+                <div class="text-center flex-shrink-0">
+                  {% if ps and is_image_src(ps.qr_image) %}
+                    <img id="qrPrev_{{ prov_key }}" src="{{ ps.qr_image }}" alt="{{ prov_label }} QR" class="rounded-3 border bg-white" style="width:96px;height:96px;object-fit:contain;">
+                  {% else %}
+                    <img id="qrPrev_{{ prov_key }}" src="" alt="{{ prov_label }} QR" class="d-none rounded-3 border bg-white" style="width:96px;height:96px;object-fit:contain;">
+                    <div id="qrEmpty_{{ prov_key }}" class="rounded-3 border bg-white d-flex align-items-center justify-content-center text-muted small" style="width:96px;height:96px;">
+                      No QR
+                    </div>
+                  {% endif %}
+                </div>
+                <div class="flex-grow-1">
+                  <div class="mb-2">
+                    <label class="form-label small fw-semibold mb-1">Account Name</label>
+                    <input type="text" name="account_name" class="form-control form-control-sm" value="{{ ps.account_name if ps else 'CMDI Canteen' }}" required>
+                  </div>
+                  <div>
+                    <label class="form-label small fw-semibold mb-1">{{ prov_label }} Number</label>
+                    <input type="text" name="account_number" class="form-control form-control-sm" value="{{ ps.account_number if ps else '' }}" placeholder="e.g. 0917-123-4567">
+                  </div>
+                </div>
+              </div>
+
+              <div class="mb-2">
+                <label class="form-label small fw-semibold mb-1">Upload {{ prov_label }} QR Code Image</label>
+                <input type="file" name="image_file" accept="image/*" class="form-control form-control-sm qr-file-input" data-prov="{{ prov_key }}">
+              </div>
+
+              <div class="d-flex justify-content-between align-items-center mt-3">
+                {% if ps and is_image_src(ps.qr_image) %}
+                  <button type="submit" name="clear_qr" value="1" class="btn btn-sm btn-outline-danger">Remove QR</button>
+                {% else %}
+                  <span></span>
+                {% endif %}
+                <button type="submit" class="btn btn-sm btn-success fw-semibold px-3">
+                  <i class="bi bi-save me-1"></i>Save {{ prov_label }} Settings
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
   </div>
 </div>
 
@@ -99,4 +170,40 @@
     </div>
   </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.querySelectorAll('.qr-file-input').forEach(function(input) {
+  input.addEventListener('change', function(e) {
+    const file = e.target.files[0];
+    const prov = input.getAttribute('data-prov');
+    if (!file || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = function(ev) {
+      const img = new Image();
+      img.onload = function() {
+        const maxDim = 640;
+        let w = img.width, h = img.height;
+        if (w > maxDim || h > maxDim) {
+          if (w >= h) { h = Math.round(h * (maxDim / w)); w = maxDim; }
+          else { w = Math.round(w * (maxDim / h)); h = maxDim; }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL('image/png');
+        document.getElementById('qrData_' + prov).value = dataUrl;
+        const prev = document.getElementById('qrPrev_' + prov);
+        prev.src = dataUrl;
+        prev.classList.remove('d-none');
+        const emptyBox = document.getElementById('qrEmpty_' + prov);
+        if (emptyBox) emptyBox.classList.add('d-none');
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+});
+</script>
 {% endblock %}
