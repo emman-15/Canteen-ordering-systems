@@ -14,13 +14,27 @@
   </div>
 </div>
 
-<!-- Canteen GCash & Maya QR Settings -->
+<!-- PayMongo Status & Canteen QR Fallback Settings -->
 <div class="card shadow-sm border-0 mb-4">
-  <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
-    <h5 class="mb-0 fw-bold"><i class="bi bi-qr-code-scan text-primary me-2"></i>Canteen GCash &amp; Maya QR Settings</h5>
-    <span class="badge bg-primary-subtle text-primary">Shown on Wallet &amp; Checkout</span>
+  <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <h5 class="mb-0 fw-bold"><i class="bi bi-qr-code-scan text-primary me-2"></i>GCash &amp; Maya Payment Gateway</h5>
+    {% if paymongo_enabled %}
+      <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2">
+        <i class="bi bi-check-circle-fill me-1"></i>PayMongo Connected ({{ 'Test Mode' if paymongo_mode == 'test' else 'Live Mode' }})
+      </span>
+    {% else %}
+      <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-3 py-2">
+        PayMongo Key Not Set &mdash; Using Manual QR Fallback
+      </span>
+    {% endif %}
   </div>
   <div class="card-body p-4">
+    {% if not paymongo_enabled %}
+      <div class="alert alert-info small mb-4">
+        <i class="bi bi-info-circle-fill me-1"></i>
+        To enable automatic <strong>PayMongo Checkout</strong> (Test or Live mode), add <code>PAYMONGO_SECRET_KEY</code> to your Render Environment Variables. Until then, the manual Canteen QR settings below are shown to students.
+      </div>
+    {% endif %}
     <div class="row g-4">
       {% for prov_key, prov_label, prov_color in [('gcash', 'GCash', 'primary'), ('maya', 'Maya', 'info')] %}
         {% set ps = payment_settings.get(prov_key) %}
@@ -146,6 +160,8 @@
               <td class="font-monospace fw-semibold">
                 {% if tx.reference_number.startswith('CASH-') %}
                   <span class="text-muted fw-normal fst-italic">No Ref (Cash)</span>
+                {% elif tx.reference_number.startswith('PM-PENDING-') %}
+                  <span class="text-muted fw-normal fst-italic">Awaiting PayMongo</span>
                 {% else %}
                   {{ tx.reference_number }}
                 {% endif %}
