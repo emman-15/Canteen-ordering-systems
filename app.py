@@ -116,6 +116,7 @@ class WalletTransaction(db.Model):
     provider = db.Column(db.String(50), nullable=False, default='GCash')
     reference_number = db.Column(db.String(100), unique=True, nullable=False)
     paymongo_session_id = db.Column(db.String(100), nullable=True, default='', index=True)
+    xendit_invoice_id = db.Column(db.String(100), nullable=True, default='', index=True)
     status = db.Column(db.String(20), nullable=False, default='pending')
     created_at = db.Column(db.String(50), nullable=False, default=lambda: datetime.utcnow().isoformat())
 
@@ -153,6 +154,7 @@ class Order(db.Model):
     payment_status = db.Column(db.String(30), default='paid')
     payment_reference = db.Column(db.String(100), default='')
     paymongo_session_id = db.Column(db.String(100), nullable=True, default='', index=True)
+    xendit_invoice_id = db.Column(db.String(100), nullable=True, default='', index=True)
     status = db.Column(db.String(30), default='pending')
     pickup_time = db.Column(db.String(60), default='ASAP')
     delivery_location = db.Column(db.String(255), default='')
@@ -203,6 +205,11 @@ def init_db():
                 "ALTER TABLE wallet_transaction ADD COLUMN paymongo_session_id VARCHAR(100) DEFAULT ''"
             ))
             db.session.commit()
+        if 'xendit_invoice_id' not in cols:
+            db.session.execute(db.text(
+                "ALTER TABLE wallet_transaction ADD COLUMN xendit_invoice_id VARCHAR(100) DEFAULT ''"
+            ))
+            db.session.commit()
     if 'order' in tables:
         order_cols = [c['name'] for c in inspector.get_columns('order')]
         if 'delivery_location' not in order_cols:
@@ -218,6 +225,11 @@ def init_db():
         if 'paymongo_session_id' not in order_cols:
             db.session.execute(db.text(
                 'ALTER TABLE "order" ADD COLUMN paymongo_session_id VARCHAR(100) DEFAULT \'\''
+            ))
+            db.session.commit()
+        if 'xendit_invoice_id' not in order_cols:
+            db.session.execute(db.text(
+                'ALTER TABLE "order" ADD COLUMN xendit_invoice_id VARCHAR(100) DEFAULT \'\''
             ))
             db.session.commit()
     if 'menu_item' in tables:
@@ -545,6 +557,127 @@ def _verify_paymongo_webhook(raw_body, sig_header, webhook_secret):
     return bool(candidate and hmac.compare_digest(expected, candidate))
 
 
+def is_xendit_enabled():
+    return bool(os.environ.get('XENDIT_SECRET_KEY', '').strip())
+
+
+def get_active_gateway():
+    if is_xendit_enabled():
+        return 'xendit'
+    if is_paymongo_enabled():
+        return 'paymongo'
+    return 'manual'
+
+
+def _xendit_request(method, path, payload=None):
+    secret_key = os.environ.get('XENDIT_SECRET_KEY', '').strip()
+    if not secret_key:
+        return None, 'Xendit secret key is not configured.'
+    token = base64.b64encode(f'{secret_key}:'.encode('utf-8')).decode('ascii')
+    headers = {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': f'Basic {token}',
+        'User-Agent': 'CMDI-Canteen-Portal/1.0',
+    }
+    data_bytes = json.dumps(payload).encode('utf-8') if payload is not None else None
+    req = urllib.request.Request(
+        f'https://api.xendit.co{path}',
+        data=data_bytes,
+        headers=headers,
+        method=method.upper(),
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            raw = resp.read().decode('utf-8', errors='ignore')
+            return json.loads(raw), None
+    except urllib.error.HTTPError as e:
+        raw_err = e.read().decode('utf-8', errors='ignore')
+        try:
+            err_json = json.loads(raw_err)
+            msg = err_json.get('message') or err_json.get('error_code') or raw_err
+            return None, f'Xendit error ({e.code}): {msg}'
+        except Exception:
+            pass
+        return None, f'Xendit HTTP {e.code}: {raw_err[:180] if raw_err else e.reason}'
+    except Exception as e:
+        return None, f'Xendit connection error: {e}'
+
+
+def _create_xendit_invoice(external_id, amount, payer_email, description, method_choice, success_url, cancel_url, items=None):
+    channel = 'GCASH' if method_choice.lower() == 'gcash' else 'PAYMAYA'
+    payload = {
+        'external_id': external_id,
+        'amount': round(float(amount), 2),
+        'currency': 'PHP',
+        'payer_email': payer_email,
+        'description': description,
+        'success_redirect_url': success_url,
+        'failure_redirect_url': cancel_url,
+        'payment_methods': [channel],
+    }
+    if items:
+        payload['items'] = items
+
+    res, err = _xendit_request('POST', '/v2/invoices', payload)
+    # If account config rejects explicit payment_methods filter, retry without restricting channel list
+    if err and ('payment_method' in err.lower() or 'channel' in err.lower() or 'available' in err.lower()):
+        payload.pop('payment_methods', None)
+        res, err = _xendit_request('POST', '/v2/invoices', payload)
+
+    if err or not res or 'id' not in res or 'invoice_url' not in res:
+        return None, None, err or 'Unexpected Xendit response.'
+    return res['id'], res['invoice_url'], None
+
+
+def _fulfill_xendit_invoice(inv_data):
+    inv_id = inv_data.get('id', '')
+    status = (inv_data.get('status') or '').upper()
+    if not inv_id or status not in ('PAID', 'SETTLED'):
+        return False, None, None
+
+    tx = WalletTransaction.query.filter_by(xendit_invoice_id=inv_id).first()
+    if tx:
+        if tx.status == 'pending':
+            tx.status = 'approved'
+            tx.reference_number = inv_data.get('payment_id') or inv_id
+            tx.user.wallet_balance += tx.amount
+            add_notification(
+                tx.user_id,
+                f'Top-Up Credited (+P{tx.amount:.2f})',
+                f'Your Xendit {tx.provider} top-up of P{tx.amount:.2f} (Ref: {tx.reference_number}) was credited automatically.',
+                url_for('wallet'),
+            )
+            notify_admins(
+                f'Xendit Top-Up (+P{tx.amount:.2f})',
+                f'{tx.user.name} topped up P{tx.amount:.2f} via Xendit {tx.provider} (Ref: {tx.reference_number}).',
+                url_for('admin_topups', tab='history'),
+            )
+            db.session.commit()
+        return True, 'wallet', tx
+
+    order = Order.query.filter_by(xendit_invoice_id=inv_id).first()
+    if order:
+        if order.payment_status != 'paid' and order.status != 'cancelled':
+            order.payment_status = 'paid'
+            order.payment_reference = inv_data.get('payment_id') or inv_id
+            add_notification(
+                order.user_id,
+                f'Payment Confirmed for Order #{order.id}',
+                f'Your Xendit {order.payment_method.upper()} payment of P{order.total:.2f} (Ref: {order.payment_reference}) succeeded.',
+                url_for('orders'),
+            )
+            notify_admins(
+                f'Xendit Paid Order #{order.id}',
+                f'{order.user.name} paid Order #{order.id} (P{order.total:.2f}) via Xendit {order.payment_method.upper()}.',
+                url_for('admin_orders'),
+            )
+            db.session.commit()
+        return True, 'order', order
+
+    return False, None, None
+
+
 def add_notification(user_id, title, message, link=''):
     db.session.add(Notification(
         user_id=user_id,
@@ -580,6 +713,16 @@ def inject_globals():
         except Exception:
             notifications = []
             unread_notifications_count = 0
+    active_gw = get_active_gateway()
+    if active_gw == 'xendit':
+        gw_label = 'Xendit'
+        gw_mode = 'test' if os.environ.get('XENDIT_SECRET_KEY', '').strip().startswith('xnd_development_') else 'live'
+    elif active_gw == 'paymongo':
+        gw_label = 'PayMongo'
+        gw_mode = 'test' if os.environ.get('PAYMONGO_SECRET_KEY', '').strip().startswith('sk_test_') else 'live'
+    else:
+        gw_label = 'Manual QR'
+        gw_mode = 'manual'
     return dict(
         current_user=user,
         cart_count=sum(cart.values()) if cart else 0,
@@ -587,8 +730,12 @@ def inject_globals():
         notifications=notifications,
         unread_notifications_count=unread_notifications_count,
         is_image_src=is_image_src,
-        paymongo_enabled=is_paymongo_enabled(),
-        paymongo_mode='test' if os.environ.get('PAYMONGO_SECRET_KEY', '').strip().startswith('sk_test_') else 'live',
+        active_gateway=active_gw,
+        gateway_label=gw_label,
+        gateway_enabled=(active_gw in ('xendit', 'paymongo')),
+        gateway_mode=gw_mode,
+        paymongo_enabled=(active_gw in ('xendit', 'paymongo')),
+        paymongo_mode=gw_mode,
         db_type=app.config.get('DB_TYPE', 'Database'),
         now_year=datetime.utcnow().year,
     )
@@ -1044,15 +1191,16 @@ def checkout():
         return redirect(url_for('menu'))
 
     payment_status = 'paid'
-    use_paymongo_checkout = payment_method in ('gcash', 'maya') and is_paymongo_enabled()
+    active_gw = get_active_gateway()
+    use_gateway_checkout = payment_method in ('gcash', 'maya') and active_gw in ('xendit', 'paymongo')
     if payment_method == 'wallet':
         if user.wallet_balance < total:
             flash(f'Insufficient balance! Need P{total - user.wallet_balance:.2f} more.', 'danger')
             return redirect(url_for('wallet'))
         user.wallet_balance -= total
         payment_reference = ''
-    elif use_paymongo_checkout:
-        if total < 20.0:
+    elif use_gateway_checkout:
+        if active_gw == 'paymongo' and total < 20.0:
             flash('PayMongo requires a minimum of P20.00 for GCash or Maya payments. Please add another item or pay using Wallet / Cash.', 'warning')
             return redirect(url_for('checkout'))
         payment_status = 'awaiting_payment'
@@ -1083,7 +1231,7 @@ def checkout():
 
     for m_item, qty in menu_items_to_deduct:
         m_item.stock = max(0, m_item.stock - qty)
-        if not use_paymongo_checkout and m_item.stock <= 5:
+        if not use_gateway_checkout and m_item.stock <= 5:
             notify_admins(
                 f'Low Stock: {m_item.name}',
                 f'"{m_item.name}" now has {m_item.stock} serving(s) left.',
@@ -1106,30 +1254,54 @@ def checkout():
         db.session.add(OrderItem(order_id=new_order.id, menu_item_id=m_id,
                                   item_name=name, price=price, qty=qty))
 
-    if use_paymongo_checkout:
-        pm_type = 'gcash' if payment_method == 'gcash' else 'paymaya'
-        pm_items = [
-            {
-                'name': name,
-                'amount': int(round(price * 100)),
-                'currency': 'PHP',
-                'quantity': qty,
-            }
-            for _, name, price, qty in order_items_to_create
-        ]
-        cs_id, checkout_url, pm_err = _create_paymongo_checkout(
-            line_items=pm_items,
-            payment_method_types=[pm_type],
-            description=f'CMDI Canteen Order #{new_order.id}',
-            success_url=url_for('paymongo_success', kind='order', item_id=new_order.id, _external=True),
-            cancel_url=url_for('paymongo_cancel', kind='order', item_id=new_order.id, _external=True),
-            metadata={'order_id': str(new_order.id), 'user_id': str(user.id)},
-        )
-        if pm_err:
-            db.session.rollback()
-            flash(pm_err, 'danger')
-            return redirect(url_for('checkout'))
-        new_order.paymongo_session_id = cs_id
+    if use_gateway_checkout:
+        if active_gw == 'xendit':
+            xd_items = [
+                {'name': name, 'quantity': qty, 'price': round(float(price), 2)}
+                for _, name, price, qty in order_items_to_create
+            ]
+            inv_id, inv_url, xd_err = _create_xendit_invoice(
+                external_id=f'cmdi-order-{new_order.id}-{secrets.token_hex(2)}',
+                amount=total,
+                payer_email=user.email,
+                description=f'CMDI Canteen Order #{new_order.id}',
+                method_choice=payment_method,
+                success_url=url_for('xendit_success', kind='order', item_id=new_order.id, _external=True),
+                cancel_url=url_for('xendit_cancel', kind='order', item_id=new_order.id, _external=True),
+                items=xd_items,
+            )
+            if xd_err:
+                db.session.rollback()
+                flash(xd_err, 'danger')
+                return redirect(url_for('checkout'))
+            new_order.xendit_invoice_id = inv_id
+            redirect_url = inv_url
+        else:
+            pm_type = 'gcash' if payment_method == 'gcash' else 'paymaya'
+            pm_items = [
+                {
+                    'name': name,
+                    'amount': int(round(price * 100)),
+                    'currency': 'PHP',
+                    'quantity': qty,
+                }
+                for _, name, price, qty in order_items_to_create
+            ]
+            cs_id, checkout_url, pm_err = _create_paymongo_checkout(
+                line_items=pm_items,
+                payment_method_types=[pm_type],
+                description=f'CMDI Canteen Order #{new_order.id}',
+                success_url=url_for('paymongo_success', kind='order', item_id=new_order.id, _external=True),
+                cancel_url=url_for('paymongo_cancel', kind='order', item_id=new_order.id, _external=True),
+                metadata={'order_id': str(new_order.id), 'user_id': str(user.id)},
+            )
+            if pm_err:
+                db.session.rollback()
+                flash(pm_err, 'danger')
+                return redirect(url_for('checkout'))
+            new_order.paymongo_session_id = cs_id
+            redirect_url = checkout_url
+
         for m_item, _ in menu_items_to_deduct:
             if m_item.stock <= 5:
                 notify_admins(
@@ -1139,7 +1311,7 @@ def checkout():
                 )
         db.session.commit()
         save_cart({})
-        return redirect(checkout_url)
+        return redirect(redirect_url)
 
     service_label = 'Delivery' if order_type == 'delivery' else 'Takeout / Pickup'
     ref_note = f' via {payment_method.upper()} (Ref: {payment_reference})' if payment_reference else f' via {payment_method.upper()}'
@@ -1174,13 +1346,36 @@ def order_pay(order_id):
     if order.payment_method not in ('gcash', 'maya'):
         return redirect(url_for('orders'))
 
-    if is_paymongo_enabled():
+    active_gw = get_active_gateway()
+    if active_gw in ('xendit', 'paymongo'):
         if order.status == 'cancelled':
             flash('This order was cancelled.', 'warning')
             return redirect(url_for('orders'))
         if order.payment_status == 'paid':
             flash(f'Order #{order.id} is already paid.', 'info')
             return redirect(url_for('orders'))
+        if active_gw == 'xendit':
+            xd_items = [
+                {'name': oi.item_name, 'quantity': oi.qty, 'price': round(float(oi.price), 2)}
+                for oi in order.items
+            ] or [{'name': f'CMDI Canteen Order #{order.id}', 'quantity': 1, 'price': round(float(order.total), 2)}]
+            inv_id, inv_url, xd_err = _create_xendit_invoice(
+                external_id=f'cmdi-order-{order.id}-{secrets.token_hex(2)}',
+                amount=order.total,
+                payer_email=user.email,
+                description=f'CMDI Canteen Order #{order.id}',
+                method_choice=order.payment_method,
+                success_url=url_for('xendit_success', kind='order', item_id=order.id, _external=True),
+                cancel_url=url_for('xendit_cancel', kind='order', item_id=order.id, _external=True),
+                items=xd_items,
+            )
+            if xd_err:
+                flash(xd_err, 'danger')
+                return redirect(url_for('orders'))
+            order.xendit_invoice_id = inv_id
+            db.session.commit()
+            return redirect(inv_url)
+
         if order.total < 20.0:
             flash('PayMongo requires a minimum of P20.00 for GCash or Maya payments.', 'warning')
             return redirect(url_for('orders'))
@@ -1305,9 +1500,39 @@ def wallet():
             provider = 'GCash'
         reference_number = request.form.get('reference_number', '').strip()
 
+        active_gw = get_active_gateway()
         if amount <= 0 or amount > 10000:
             flash('Please enter a valid amount between P1.00 and P10,000.00.', 'danger')
-        elif provider in ('GCash', 'Maya') and is_paymongo_enabled():
+        elif provider in ('GCash', 'Maya') and active_gw == 'xendit':
+            tx = WalletTransaction(
+                user_id=user.id,
+                amount=amount,
+                provider=provider,
+                reference_number=f'PM-PENDING-{secrets.token_hex(4).upper()}',
+                xendit_invoice_id='',
+                status='pending',
+                created_at=datetime.utcnow().isoformat()
+            )
+            db.session.add(tx)
+            db.session.flush()
+            inv_id, inv_url, xd_err = _create_xendit_invoice(
+                external_id=f'cmdi-wallet-{tx.id}-{secrets.token_hex(2)}',
+                amount=amount,
+                payer_email=user.email,
+                description=f'CMDI Canteen Wallet Top-Up #{tx.id} ({provider})',
+                method_choice=provider,
+                success_url=url_for('xendit_success', kind='wallet', item_id=tx.id, _external=True),
+                cancel_url=url_for('xendit_cancel', kind='wallet', item_id=tx.id, _external=True),
+                items=[{'name': f'CMDI Canteen Wallet Top-Up ({provider})', 'quantity': 1, 'price': round(float(amount), 2)}],
+            )
+            if xd_err:
+                db.session.rollback()
+                flash(xd_err, 'danger')
+            else:
+                tx.xendit_invoice_id = inv_id
+                db.session.commit()
+                return redirect(inv_url)
+        elif provider in ('GCash', 'Maya') and active_gw == 'paymongo':
             if amount < 20.0:
                 flash('PayMongo requires a minimum top-up of P20.00 for GCash or Maya.', 'warning')
             else:
@@ -1500,6 +1725,97 @@ def paymongo_webhook():
         session_data = attrs.get('data') or {}
         if session_data:
             _fulfill_paymongo_session(session_data)
+    return jsonify({'received': True}), 200
+
+
+# ---------------------------------------------------------------------------
+# XENDIT CALLBACKS & WEBHOOK
+# ---------------------------------------------------------------------------
+
+@app.route('/xendit/success')
+@login_required
+def xendit_success():
+    user = current_user()
+    kind = request.args.get('kind', '').strip().lower()
+    try:
+        item_id = int(request.args.get('item_id', 0))
+    except ValueError:
+        item_id = 0
+
+    inv_id = ''
+    if kind == 'wallet' and item_id:
+        tx = WalletTransaction.query.filter_by(id=item_id, user_id=user.id).first()
+        if tx and tx.status == 'approved':
+            flash(f'Top-up of P{tx.amount:.2f} via {tx.provider} is already credited!', 'success')
+            return redirect(url_for('wallet'))
+        inv_id = tx.xendit_invoice_id if tx else ''
+    elif kind == 'order' and item_id:
+        order = Order.query.filter_by(id=item_id, user_id=user.id).first()
+        if order and order.payment_status == 'paid':
+            flash(f'Order #{order.id} is paid and confirmed!', 'success')
+            return redirect(url_for('orders'))
+        inv_id = order.xendit_invoice_id if order else ''
+
+    if not inv_id:
+        flash('Xendit invoice not found.', 'warning')
+        return redirect(url_for('wallet' if kind == 'wallet' else 'orders'))
+
+    res, err = _xendit_request('GET', f'/v2/invoices/{inv_id}')
+    if err or not res or 'id' not in res:
+        flash(err or 'Unable to verify Xendit payment yet. Please refresh shortly.', 'warning')
+        return redirect(url_for('wallet' if kind == 'wallet' else 'orders'))
+
+    paid, fulfilled_kind, obj = _fulfill_xendit_invoice(res)
+    if paid and fulfilled_kind == 'wallet':
+        flash(f'Xendit {obj.provider} payment successful! +P{obj.amount:.2f} credited to your wallet.', 'success')
+        return redirect(url_for('wallet'))
+    if paid and fulfilled_kind == 'order':
+        flash(f'Order #{obj.id} paid via Xendit {obj.payment_method.upper()}! Your meal is now queued.', 'success')
+        return redirect(url_for('orders'))
+
+    flash('Payment is still being processed by Xendit. Please refresh in a moment.', 'info')
+    return redirect(url_for('wallet' if kind == 'wallet' else 'orders'))
+
+
+@app.route('/xendit/cancel')
+@login_required
+def xendit_cancel():
+    user = current_user()
+    kind = request.args.get('kind', '').strip().lower()
+    try:
+        item_id = int(request.args.get('item_id', 0))
+    except ValueError:
+        item_id = 0
+
+    if kind == 'wallet' and item_id:
+        tx = WalletTransaction.query.filter_by(id=item_id, user_id=user.id).first()
+        if tx and tx.status == 'pending' and tx.xendit_invoice_id:
+            db.session.delete(tx)
+            db.session.commit()
+        flash('Xendit wallet top-up was cancelled.', 'info')
+        return redirect(url_for('wallet'))
+
+    if kind == 'order' and item_id:
+        flash('Xendit payment was cancelled or failed. Click "Pay via Xendit" to retry or cancel the order.', 'warning')
+        return redirect(url_for('orders'))
+
+    return redirect(url_for('menu'))
+
+
+@app.route('/xendit/webhook', methods=['POST'])
+def xendit_webhook():
+    cb_token = os.environ.get('XENDIT_CALLBACK_TOKEN', '').strip()
+    if cb_token:
+        req_token = request.headers.get('x-callback-token', '').strip()
+        if not req_token or not hmac.compare_digest(cb_token, req_token):
+            return jsonify({'error': 'Invalid callback token'}), 401
+    try:
+        payload = request.get_json(force=True, silent=False) or {}
+    except Exception:
+        return jsonify({'error': 'Invalid JSON'}), 400
+
+    if isinstance(payload, dict) and payload.get('id'):
+        _fulfill_xendit_invoice(payload)
     return jsonify({'received': True}), 200
 
 
