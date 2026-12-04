@@ -123,8 +123,19 @@ class MenuItem(db.Model):
     price = db.Column(db.Float, nullable=False)
     category = db.Column(db.String(50), default='General')
     available = db.Column(db.Boolean, default=True)
+    stock = db.Column(db.Integer, nullable=False, default=20)
     image_url = db.Column(db.Text, default='')
     prep_time = db.Column(db.String(30), default='15 mins')
+
+
+class PaymentSetting(db.Model):
+    __tablename__ = 'payment_setting'
+    id = db.Column(db.Integer, primary_key=True)
+    provider = db.Column(db.String(30), unique=True, nullable=False)
+    account_name = db.Column(db.String(120), default='CMDI Canteen')
+    account_number = db.Column(db.String(60), default='')
+    qr_image = db.Column(db.Text, default='')
+    updated_at = db.Column(db.String(50), default=lambda: datetime.utcnow().isoformat())
 
 
 class Order(db.Model):
@@ -135,6 +146,7 @@ class Order(db.Model):
     total = db.Column(db.Float, nullable=False, default=0.0)
     payment_method = db.Column(db.String(30), default='wallet')
     payment_status = db.Column(db.String(30), default='paid')
+    payment_reference = db.Column(db.String(100), default='')
     status = db.Column(db.String(30), default='pending')
     pickup_time = db.Column(db.String(60), default='ASAP')
     delivery_location = db.Column(db.String(255), default='')
@@ -187,12 +199,34 @@ def init_db():
                 'ALTER TABLE "order" ADD COLUMN delivery_location VARCHAR(255) DEFAULT \'\''
             ))
             db.session.commit()
-    if 'menu_item' in tables and db.engine.dialect.name == 'postgresql':
-        for col in inspector.get_columns('menu_item'):
-            if col['name'] == 'image_url' and 'CHARACTER' in str(col['type']).upper():
-                db.session.execute(db.text('ALTER TABLE menu_item ALTER COLUMN image_url TYPE TEXT'))
-                db.session.commit()
-                break
+        if 'payment_reference' not in order_cols:
+            db.session.execute(db.text(
+                'ALTER TABLE "order" ADD COLUMN payment_reference VARCHAR(100) DEFAULT \'\''
+            ))
+            db.session.commit()
+    if 'menu_item' in tables:
+        menu_cols = [c['name'] for c in inspector.get_columns('menu_item')]
+        if 'stock' not in menu_cols:
+            db.session.execute(db.text(
+                'ALTER TABLE menu_item ADD COLUMN stock INTEGER NOT NULL DEFAULT 20'
+            ))
+            db.session.commit()
+        if db.engine.dialect.name == 'postgresql':
+            for col in inspector.get_columns('menu_item'):
+                if col['name'] == 'image_url' and 'CHARACTER' in str(col['type']).upper():
+                    db.session.execute(db.text('ALTER TABLE menu_item ALTER COLUMN image_url TYPE TEXT'))
+                    db.session.commit()
+                    break
+
+    for prov in ('gcash', 'maya'):
+        if not PaymentSetting.query.filter_by(provider=prov).first():
+            db.session.add(PaymentSetting(
+                provider=prov,
+                account_name='CMDI Canteen',
+                account_number='',
+                qr_image='',
+                updated_at=datetime.utcnow().isoformat(),
+            ))
 
     if not User.query.filter_by(email='admin@canteen.com').first():
         db.session.add(User(
@@ -321,6 +355,27 @@ def extract_uploaded_image(req):
     if image_url.startswith(('http://', 'https://', '/')):
         return image_url
     return ''
+
+
+def get_payment_settings():
+    settings = {}
+    try:
+        for row in PaymentSetting.query.all():
+            settings[row.provider] = row
+    except Exception:
+        pass
+    for prov in ('gcash', 'maya'):
+        if prov not in settings:
+            settings[prov] = PaymentSetting(provider=prov, account_name='CMDI Canteen', account_number='', qr_image='')
+    return settings
+
+
+def restore_order_stock(order):
+    for oi in order.items:
+        if oi.menu_item_id:
+            m = MenuItem.query.get(oi.menu_item_id)
+            if m:
+                m.stock += oi.qty
 
 
 def add_notification(user_id, title, message, link=''):
@@ -696,7 +751,12 @@ def menu():
         query = query.filter_by(category=category_filter)
     if search_query:
         query = query.filter(MenuItem.name.ilike(f'%{search_query}%'))
-    items = query.order_by(MenuItem.available.desc(), MenuItem.category, MenuItem.name).all()
+    items = query.order_by(
+        MenuItem.available.desc(),
+        db.case((MenuItem.stock > 0, 0), else_=1),
+        MenuItem.category,
+        MenuItem.name
+    ).all()
     all_categories = [c[0] for c in db.session.query(MenuItem.category).distinct().order_by(MenuItem.category).all()]
     return render_template('menu.html', items=items, categories=all_categories,
                            active_category=category_filter or 'All', search_query=search_query,
@@ -707,8 +767,8 @@ def menu():
 @login_required
 def order_now(item_id):
     item = MenuItem.query.get(item_id)
-    if not item or not item.available:
-        flash('That item is currently unavailable.', 'warning')
+    if not item or not item.available or item.stock <= 0:
+        flash('That item is currently out of stock or unavailable.', 'warning')
         return redirect(url_for('menu'))
     try:
         qty = max(1, int(request.form.get('qty', 1)))
@@ -717,7 +777,11 @@ def order_now(item_id):
     append_mode = request.form.get('append') == '1'
     cart = get_cart() if append_mode else {}
     key = str(item_id)
-    cart[key] = cart.get(key, 0) + qty
+    new_qty = cart.get(key, 0) + qty
+    if new_qty > item.stock:
+        flash(f'Only {item.stock} left in stock for "{item.name}".', 'warning')
+        new_qty = item.stock
+    cart[key] = new_qty
     save_cart(cart)
     return redirect(url_for('checkout'))
 
@@ -734,7 +798,15 @@ def update_checkout_item(item_id):
     if qty <= 0:
         cart.pop(key, None)
     else:
-        cart[key] = qty
+        item = MenuItem.query.get(item_id)
+        if not item or not item.available or item.stock <= 0:
+            cart.pop(key, None)
+            flash('That item is no longer available.', 'warning')
+        else:
+            if qty > item.stock:
+                flash(f'Only {item.stock} left in stock for "{item.name}".', 'warning')
+                qty = item.stock
+            cart[key] = qty
     save_cart(cart)
     return redirect(url_for('checkout') if cart else url_for('menu'))
 
@@ -759,12 +831,14 @@ def checkout():
         total = 0.0
         for item_id_str, qty in list(cart_data.items()):
             item = MenuItem.query.get(int(item_id_str))
-            if not item or not item.available:
+            if not item or not item.available or item.stock <= 0:
                 continue
+            qty = min(qty, item.stock)
             subtotal = item.price * qty
             total += subtotal
             line_items.append({'item': item, 'qty': qty, 'subtotal': subtotal})
-        return render_template('cart.html', line_items=line_items, total=total)
+        return render_template('cart.html', line_items=line_items, total=total,
+                               payment_settings=get_payment_settings())
 
     if not cart_data:
         flash('Please select an item from the menu first.', 'warning')
@@ -777,31 +851,70 @@ def checkout():
         flash('Please enter your delivery location or room.', 'danger')
         return redirect(url_for('checkout'))
     pickup_time = request.form.get('pickup_time', 'ASAP').strip() or 'ASAP'
-    payment_method = request.form.get('payment_method', 'wallet')
+    payment_method = request.form.get('payment_method', 'wallet').strip().lower()
+    if payment_method not in ('wallet', 'gcash', 'maya', 'cash'):
+        payment_method = 'wallet'
+    payment_reference = request.form.get('payment_reference', '').strip()
     special_instructions = request.form.get('special_instructions', '').strip()
     total = 0.0
     order_items_to_create = []
+    menu_items_to_deduct = []
     for item_id_str, qty in cart_data.items():
         item = MenuItem.query.get(int(item_id_str))
-        if not item or not item.available:
+        if not item or not item.available or item.stock <= 0:
             continue
+        if qty > item.stock:
+            flash(f'Insufficient stock for "{item.name}" ({item.stock} remaining).', 'danger')
+            return redirect(url_for('checkout'))
         total += item.price * qty
         order_items_to_create.append((item.id, item.name, item.price, qty))
+        menu_items_to_deduct.append((item, qty))
     if not order_items_to_create:
-        flash('Selected items are no longer available.', 'danger')
+        flash('Selected items are out of stock or unavailable.', 'danger')
         save_cart({})
         return redirect(url_for('menu'))
+
     payment_status = 'paid'
     if payment_method == 'wallet':
         if user.wallet_balance < total:
             flash(f'Insufficient balance! Need P{total - user.wallet_balance:.2f} more.', 'danger')
             return redirect(url_for('wallet'))
         user.wallet_balance -= total
+        payment_reference = ''
+    elif payment_method in ('gcash', 'maya'):
+        if not payment_reference or len(payment_reference) < 4:
+            flash(f'Please enter a valid {payment_method.upper()} reference number (at least 4 characters).', 'danger')
+            return redirect(url_for('checkout'))
+        dup_order = Order.query.filter(
+            db.func.lower(Order.payment_reference) == payment_reference.lower(),
+            Order.status != 'cancelled',
+        ).first()
+        dup_tx = WalletTransaction.query.filter(
+            db.func.lower(WalletTransaction.reference_number) == payment_reference.lower(),
+            WalletTransaction.status != 'rejected',
+        ).first()
+        if dup_order or dup_tx:
+            flash('This payment reference number has already been used. Please enter a new reference number.', 'danger')
+            return redirect(url_for('checkout'))
+        payment_status = 'pending_verification'
     elif payment_method == 'cash':
         payment_status = 'pending'
+        payment_reference = ''
+
+    for m_item, qty in menu_items_to_deduct:
+        m_item.stock = max(0, m_item.stock - qty)
+        if m_item.stock <= 5:
+            notify_admins(
+                f'Low Stock: {m_item.name}',
+                f'"{m_item.name}" now has {m_item.stock} serving(s) left.',
+                url_for('admin_menu'),
+            )
+
     new_order = Order(
         user_id=user.id, order_type=order_type,
-        total=total, payment_method=payment_method, payment_status=payment_status,
+        total=total, payment_method=payment_method,
+        payment_status=payment_status,
+        payment_reference=payment_reference,
         status='pending', pickup_time=pickup_time,
         delivery_location=delivery_location if order_type == 'delivery' else '',
         special_instructions=special_instructions,
@@ -813,15 +926,16 @@ def checkout():
         db.session.add(OrderItem(order_id=new_order.id, menu_item_id=m_id,
                                   item_name=name, price=price, qty=qty))
     service_label = 'Delivery' if order_type == 'delivery' else 'Takeout / Pickup'
+    ref_note = f' via {payment_method.upper()} (Ref: {payment_reference})' if payment_reference else f' via {payment_method.upper()}'
     add_notification(
         user.id,
         f'Order #{new_order.id} Placed',
-        f'Your {service_label} order totaling P{total:.2f} has been received.',
+        f'Your {service_label} order totaling P{total:.2f}{ref_note} has been received.',
         url_for('orders'),
     )
     notify_admins(
         f'New Order #{new_order.id}',
-        f'{user.name} placed a {service_label} order (P{total:.2f}).',
+        f'{user.name} placed a {service_label} order (P{total:.2f}{ref_note}).',
         url_for('admin_orders'),
     )
     db.session.commit()
@@ -856,6 +970,7 @@ def cancel_order(order_id):
     else:
         flash(f'Order #{order.id} cancelled.', 'info')
     order.status = 'cancelled'
+    restore_order_stock(order)
     notify_admins(
         f'Order #{order.id} Cancelled',
         f'{user.name} cancelled Order #{order.id}.',
@@ -909,7 +1024,8 @@ def wallet():
             )
         return redirect(url_for('wallet'))
     transactions = WalletTransaction.query.filter_by(user_id=user.id).order_by(WalletTransaction.created_at.desc()).all()
-    return render_template('wallet.html', transactions=transactions)
+    return render_template('wallet.html', transactions=transactions,
+                           payment_settings=get_payment_settings())
 
 
 # ---------------------------------------------------------------------------
@@ -961,7 +1077,33 @@ def admin_topups():
     return render_template('admin_topups.html',
                            transactions=transactions,
                            active_status=status_filter,
-                           pending_count=pending_count)
+                           pending_count=pending_count,
+                           payment_settings=get_payment_settings())
+
+
+@app.route('/admin/payment-settings', methods=['POST'])
+@login_required
+@admin_required
+def admin_payment_settings():
+    provider = request.form.get('provider', '').strip().lower()
+    if provider not in ('gcash', 'maya'):
+        flash('Invalid payment provider.', 'danger')
+        return redirect(url_for('admin_topups'))
+    setting = PaymentSetting.query.filter_by(provider=provider).first()
+    if not setting:
+        setting = PaymentSetting(provider=provider)
+        db.session.add(setting)
+    setting.account_name = request.form.get('account_name', '').strip() or 'CMDI Canteen'
+    setting.account_number = request.form.get('account_number', '').strip()
+    img = extract_uploaded_image(request)
+    if img:
+        setting.qr_image = img
+    elif request.form.get('clear_qr') == '1':
+        setting.qr_image = ''
+    setting.updated_at = datetime.utcnow().isoformat()
+    db.session.commit()
+    flash(f'Saved {provider.upper()} QR & account details!', 'success')
+    return redirect(request.referrer or url_for('admin_topups'))
 
 
 @app.route('/admin/topups/approve/<int:tx_id>', methods=['POST'])
@@ -1032,6 +1174,7 @@ def admin_order_status(order_id):
     new_status = request.form.get('status')
     if order and new_status in ('pending', 'preparing', 'ready', 'completed', 'cancelled'):
         if new_status == 'cancelled' and order.status != 'cancelled':
+            restore_order_stock(order)
             if order.payment_method == 'wallet' and order.payment_status == 'paid':
                 order.user.wallet_balance += order.total
                 order.payment_status = 'refunded'
@@ -1048,6 +1191,31 @@ def admin_order_status(order_id):
         add_notification(order.user_id, n_title, n_msg, url_for('orders'))
         db.session.commit()
         flash(f'Order #{order_id} marked as {new_status.upper()}.', 'success')
+    return redirect(request.referrer or url_for('admin_orders'))
+
+
+@app.route('/admin/orders/verify-payment/<int:order_id>', methods=['POST'])
+@login_required
+@admin_required
+def admin_order_verify_payment(order_id):
+    order = Order.query.get(order_id)
+    if not order:
+        flash('Order not found.', 'danger')
+    elif order.status == 'cancelled':
+        flash('Cannot verify payment for a cancelled order.', 'warning')
+    elif order.payment_status == 'paid':
+        flash(f'Order #{order.id} is already marked as paid.', 'info')
+    else:
+        order.payment_status = 'paid'
+        ref_txt = f' (Ref: {order.payment_reference})' if order.payment_reference else ''
+        add_notification(
+            order.user_id,
+            f'Payment Verified for Order #{order.id}',
+            f'Your {order.payment_method.upper()} payment of P{order.total:.2f}{ref_txt} has been verified.',
+            url_for('orders'),
+        )
+        db.session.commit()
+        flash(f'Verified payment for Order #{order.id}{ref_txt}.', 'success')
     return redirect(request.referrer or url_for('admin_orders'))
 
 
@@ -1073,14 +1241,37 @@ def admin_menu_add():
         price = float(request.form.get('price', 0))
     except ValueError:
         price = 0.0
+    try:
+        stock = max(0, int(request.form.get('stock', 20)))
+    except ValueError:
+        stock = 20
     if not name or price <= 0:
         flash('Name and valid price are required.', 'danger')
         return redirect(url_for('admin_menu'))
     db.session.add(MenuItem(name=name, description=description, price=price,
-                             category=category, available=True,
+                             category=category, available=True, stock=stock,
                              image_url=image_src or '🍽️', prep_time=prep_time))
     db.session.commit()
-    flash(f'Added "{name}" to the menu.', 'success')
+    flash(f'Added "{name}" (Stock: {stock}) to the menu.', 'success')
+    return redirect(url_for('admin_menu'))
+
+
+@app.route('/admin/menu/stock/<int:item_id>', methods=['POST'])
+@login_required
+@admin_required
+def admin_menu_stock(item_id):
+    item = MenuItem.query.get(item_id)
+    if not item:
+        flash('Menu item not found.', 'danger')
+        return redirect(url_for('admin_menu'))
+    try:
+        stock = max(0, int(request.form.get('stock', 0)))
+    except ValueError:
+        flash('Invalid stock quantity.', 'danger')
+        return redirect(url_for('admin_menu'))
+    item.stock = stock
+    db.session.commit()
+    flash(f'Updated stock for "{item.name}" to {stock}.', 'success')
     return redirect(url_for('admin_menu'))
 
 
