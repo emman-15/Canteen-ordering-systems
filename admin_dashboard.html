@@ -103,8 +103,11 @@
   <div class="col-lg-6">
     <div class="card shadow-sm border-0 h-100">
       <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
-        <h5 class="mb-0 fw-bold"><i class="bi bi-receipt me-2 text-success"></i>Recent Online Orders</h5>
-        <a href="{{ url_for('admin_orders') }}" class="btn btn-outline-success btn-sm">View All Orders</a>
+        <h5 class="mb-0 fw-bold"><i class="bi bi-receipt me-2 text-success"></i>Active Online Orders</h5>
+        <div class="d-flex gap-2">
+          <a href="{{ url_for('admin_orders', tab='history') }}" class="btn btn-outline-secondary btn-sm">History</a>
+          <a href="{{ url_for('admin_orders') }}" class="btn btn-outline-success btn-sm">Manage Orders</a>
+        </div>
       </div>
       <div class="card-body p-0">
         <div class="table-responsive">
@@ -156,8 +159,11 @@
   <div class="col-lg-6">
     <div class="card shadow-sm border-0 h-100">
       <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
-        <h5 class="mb-0 fw-bold"><i class="bi bi-wallet2 me-2 text-info"></i>Wallet Top-Up Requests</h5>
-        <a href="{{ url_for('admin_topups') }}" class="btn btn-outline-primary btn-sm">Manage All</a>
+        <h5 class="mb-0 fw-bold"><i class="bi bi-wallet2 me-2 text-info"></i>Pending Wallet Top-Ups</h5>
+        <div class="d-flex gap-2">
+          <a href="{{ url_for('admin_topups', tab='history') }}" class="btn btn-outline-secondary btn-sm">History</a>
+          <a href="{{ url_for('admin_topups') }}" class="btn btn-outline-primary btn-sm">Manage All</a>
+        </div>
       </div>
       <div class="card-body p-0">
         <div class="table-responsive">
