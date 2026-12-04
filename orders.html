@@ -74,7 +74,13 @@
                 </div>
                 <div class="col-6">
                   <span class="text-muted d-block">Payment Method:</span>
-                  <strong class="text-uppercase">{{ order.payment_method }} ({{ order.payment_status }})</strong>
+                  <strong class="text-uppercase">{{ order.payment_method }}</strong>
+                  <span class="badge ms-1 {% if order.payment_status == 'paid' %}bg-success-subtle text-success{% elif order.payment_status == 'refunded' %}bg-danger-subtle text-danger{% else %}bg-warning-subtle text-warning-emphasis{% endif %}">
+                    {{ order.payment_status.replace('_', ' ')|title }}
+                  </span>
+                  {% if order.payment_reference %}
+                    <div class="small text-muted font-monospace mt-1">Ref: {{ order.payment_reference }}</div>
+                  {% endif %}
                 </div>
                 <div class="col-6">
                   <span class="text-muted d-block">Service:</span>
@@ -124,7 +130,26 @@
               <span class="fw-bold fs-5 text-success">₱{{ '%.2f'|format(order.total) }}</span>
             </div>
 
-            {% if order.status == 'pending' %}
+            {% if order.payment_method in ('gcash', 'maya') and order.payment_status in ('awaiting_payment', 'pending_verification') and order.status != 'cancelled' %}
+              <div class="d-flex gap-2">
+                <a href="{{ url_for('order_pay', order_id=order.id) }}"
+                   class="btn btn-sm {% if order.payment_status == 'awaiting_payment' %}btn-primary fw-semibold{% else %}btn-outline-primary{% endif %}">
+                  <i class="bi bi-qr-code-scan me-1"></i>
+                  {% if order.payment_status == 'awaiting_payment' %}
+                    Pay via QR &amp; Enter Ref #
+                  {% else %}
+                    View QR / Update Ref #
+                  {% endif %}
+                </a>
+                {% if order.status == 'pending' %}
+                  <form method="POST" action="{{ url_for('cancel_order', order_id=order.id) }}" onsubmit="return confirm('Cancel this order?');">
+                    <button type="submit" class="btn btn-outline-danger btn-sm">
+                      <i class="bi bi-x-circle me-1"></i> Cancel Order
+                    </button>
+                  </form>
+                {% endif %}
+              </div>
+            {% elif order.status == 'pending' %}
               <form method="POST" action="{{ url_for('cancel_order', order_id=order.id) }}" onsubmit="return confirm('Cancel this order? If paid with wallet, amount will be instantly refunded.');">
                 <button type="submit" class="btn btn-outline-danger btn-sm">
                   <i class="bi bi-x-circle me-1"></i> Cancel Order
