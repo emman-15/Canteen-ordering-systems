@@ -97,9 +97,19 @@
                 <span class="badge bg-light text-dark border text-uppercase small">
                   {{ order.payment_method }}
                 </span>
-                <div class="small {% if order.payment_status == 'paid' %}text-success{% elif order.payment_status == 'refunded' %}text-danger{% else %}text-warning{% endif %}">
-                  {{ order.payment_status }}
+                <div class="small {% if order.payment_status == 'paid' %}text-success{% elif order.payment_status == 'refunded' %}text-danger{% else %}text-warning-emphasis fw-semibold{% endif %}">
+                  {{ order.payment_status.replace('_', ' ')|title }}
                 </div>
+                {% if order.payment_reference %}
+                  <div class="small font-monospace text-primary">Ref: {{ order.payment_reference }}</div>
+                {% endif %}
+                {% if order.payment_status != 'paid' and order.payment_status != 'refunded' and order.status != 'cancelled' %}
+                  <form method="POST" action="{{ url_for('admin_order_verify_payment', order_id=order.id) }}" class="mt-1">
+                    <button type="submit" class="btn btn-xs btn-outline-success py-0 px-2" style="font-size:0.75rem;">
+                      <i class="bi bi-check-circle me-1"></i>Verify Paid
+                    </button>
+                  </form>
+                {% endif %}
               </td>
               <td>
                 <span class="badge badge-status badge-{{ order.status }}">{{ order.status }}</span>
