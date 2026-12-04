@@ -79,11 +79,20 @@
         </div>
       </div>
     </div>
+
+    <div class="card shadow-sm border-0 bg-light">
+      <div class="card-body p-3">
+        <h6 class="fw-bold mb-2"><i class="bi bi-qr-code-scan text-primary me-2"></i>Paying with GCash or Maya?</h6>
+        <p class="small text-muted mb-0">
+          Select <strong>GCash</strong> or <strong>Maya</strong> on the right to preview the Canteen QR code and account number immediately — or click <strong>Confirm &amp; Place Order</strong> first and the Canteen QR &amp; payment instructions will open right away.
+        </p>
+      </div>
+    </div>
   </div>
 
   <!-- Right Column: Checkout Options & Payment -->
   <div class="col-lg-5">
-    <div class="card shadow-sm border-0 sticky-top" style="top: 85px;">
+    <div class="card shadow-sm border-0">
       <div class="card-header bg-success text-white py-3">
         <h5 class="mb-0 fw-bold"><i class="bi bi-credit-card-2-front me-2"></i>Checkout &amp; Options</h5>
       </div>
@@ -195,32 +204,46 @@
               <div id="checkoutQrGcash" class="text-center mb-3 d-none">
                 <div class="fw-bold small mb-2" style="color:var(--cmdi-blue);">Scan Canteen GCash QR (Total: ₱{{ '%.2f'|format(total) }})</div>
                 {% if gcash_ps and is_image_src(gcash_ps.qr_image) %}
-                  <img src="{{ gcash_ps.qr_image }}" alt="Canteen GCash QR" class="rounded-3 border bg-white mb-2" style="max-width:180px;max-height:180px;object-fit:contain;">
+                  <img src="{{ gcash_ps.qr_image }}" alt="Canteen GCash QR" class="rounded-3 border bg-white mb-2" style="max-width:190px;max-height:190px;object-fit:contain;">
+                {% else %}
+                  <div class="small text-muted border rounded-3 bg-white p-2 mb-2">No GCash QR uploaded yet. Send to the Canteen GCash number below.</div>
                 {% endif %}
                 <div class="small fw-semibold">{{ gcash_ps.account_name if gcash_ps else 'CMDI Canteen' }}</div>
                 {% if gcash_ps and gcash_ps.account_number %}
-                  <div class="font-monospace fw-bold text-primary">{{ gcash_ps.account_number }}</div>
+                  <div class="d-inline-flex align-items-center gap-2 mt-1">
+                    <span class="font-monospace fw-bold text-primary" id="gcashNumText">{{ gcash_ps.account_number }}</span>
+                    <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2" style="font-size:0.72rem;" onclick="copyText('gcashNumText', this)">Copy</button>
+                  </div>
+                {% else %}
+                  <div class="small text-muted">Canteen GCash number not set yet. Ask the counter or check after ordering.</div>
                 {% endif %}
               </div>
 
               <div id="checkoutQrMaya" class="text-center mb-3 d-none">
                 <div class="fw-bold small mb-2 text-info-emphasis">Scan Canteen Maya QR (Total: ₱{{ '%.2f'|format(total) }})</div>
                 {% if maya_ps and is_image_src(maya_ps.qr_image) %}
-                  <img src="{{ maya_ps.qr_image }}" alt="Canteen Maya QR" class="rounded-3 border bg-white mb-2" style="max-width:180px;max-height:180px;object-fit:contain;">
+                  <img src="{{ maya_ps.qr_image }}" alt="Canteen Maya QR" class="rounded-3 border bg-white mb-2" style="max-width:190px;max-height:190px;object-fit:contain;">
+                {% else %}
+                  <div class="small text-muted border rounded-3 bg-white p-2 mb-2">No Maya QR uploaded yet. Send to the Canteen Maya number below.</div>
                 {% endif %}
                 <div class="small fw-semibold">{{ maya_ps.account_name if maya_ps else 'CMDI Canteen' }}</div>
                 {% if maya_ps and maya_ps.account_number %}
-                  <div class="font-monospace fw-bold text-info">{{ maya_ps.account_number }}</div>
+                  <div class="d-inline-flex align-items-center gap-2 mt-1">
+                    <span class="font-monospace fw-bold text-info" id="mayaNumText">{{ maya_ps.account_number }}</span>
+                    <button type="button" class="btn btn-xs btn-outline-info py-0 px-2" style="font-size:0.72rem;" onclick="copyText('mayaNumText', this)">Copy</button>
+                  </div>
+                {% else %}
+                  <div class="small text-muted">Canteen Maya number not set yet. Ask the counter or check after ordering.</div>
                 {% endif %}
               </div>
 
               <div>
                 <label for="paymentRefInput" class="form-label small fw-bold">
-                  Payment Reference Number <span class="text-danger">*</span>
+                  Payment Reference Number <span class="text-muted fw-normal">(Optional now, required to verify)</span>
                 </label>
                 <input type="text" name="payment_reference" id="paymentRefInput" class="form-control"
-                       placeholder="e.g. 1002345678912" minlength="4" maxlength="50">
-                <div class="form-text small">Send ₱{{ '%.2f'|format(total) }} first, then enter the exact GCash or Maya Reference Number.</div>
+                       placeholder="e.g. 1002345678912" maxlength="50">
+                <div class="form-text small">Already paid? Enter your Reference # now. Or leave it blank and click <strong>Confirm &amp; Place Order</strong> to open the QR payment page.</div>
               </div>
             </div>
           </div>
@@ -285,6 +308,8 @@ function toggleOrderType() {
     deliveryBox.classList.add('d-none');
     deliveryInput.required = false;
   }
+}
+
 function togglePaymentMethod() {
   const isGcash = document.getElementById('payGcash').checked;
   const isMaya = document.getElementById('payMaya').checked;
@@ -297,11 +322,20 @@ function togglePaymentMethod() {
     box.classList.remove('d-none');
     gcashQr.classList.toggle('d-none', !isGcash);
     mayaQr.classList.toggle('d-none', !isMaya);
-    refInput.required = true;
   } else {
     box.classList.add('d-none');
-    refInput.required = false;
   }
+  refInput.required = false;
+}
+
+function copyText(elementId, btn) {
+  const el = document.getElementById(elementId);
+  if (!el || !navigator.clipboard) return;
+  navigator.clipboard.writeText(el.innerText.trim()).then(function() {
+    const old = btn.innerText;
+    btn.innerText = 'Copied!';
+    setTimeout(function() { btn.innerText = old; }, 1500);
+  });
 }
 
 document.addEventListener('DOMContentLoaded', function() {
