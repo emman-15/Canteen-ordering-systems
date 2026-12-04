@@ -137,14 +137,18 @@
                 <span class="badge badge-status badge-{{ order.status }}">{{ order.status }}</span>
               </td>
               <td class="pe-3 text-end">
-                <form method="POST" action="{{ url_for('admin_order_status', order_id=order.id) }}" class="d-inline-flex gap-1 justify-content-end">
-                  <select name="status" class="form-select form-select-sm" style="width: 125px;">
-                    {% for st in ['pending', 'preparing', 'ready', 'completed', 'cancelled'] %}
-                      <option value="{{ st }}" {% if order.status == st %}selected{% endif %}>{{ st|capitalize }}</option>
-                    {% endfor %}
-                  </select>
-                  <button type="submit" class="btn btn-sm btn-success">Set</button>
-                </form>
+                {% if order.status == 'cancelled' %}
+                  <span class="small text-muted">Cancelled by Customer</span>
+                {% else %}
+                  <form method="POST" action="{{ url_for('admin_order_status', order_id=order.id) }}" class="d-inline-flex gap-1 justify-content-end">
+                    <select name="status" class="form-select form-select-sm" style="width: 125px;">
+                      {% for st in ['pending', 'preparing', 'ready', 'completed'] %}
+                        <option value="{{ st }}" {% if order.status == st %}selected{% endif %}>{{ st|capitalize }}</option>
+                      {% endfor %}
+                    </select>
+                    <button type="submit" class="btn btn-sm btn-success">Set</button>
+                  </form>
+                {% endif %}
               </td>
             </tr>
           {% else %}
