@@ -134,7 +134,11 @@
               <div class="d-flex gap-2">
                 <a href="{{ url_for('order_pay', order_id=order.id) }}"
                    class="btn btn-sm btn-primary fw-semibold">
-                  <i class="bi bi-qr-code-scan me-1"></i>Pay via QR &amp; Enter Ref #
+                  {% if paymongo_enabled %}
+                    <i class="bi bi-shield-lock me-1"></i>Pay via PayMongo
+                  {% else %}
+                    <i class="bi bi-qr-code-scan me-1"></i>Pay via QR &amp; Enter Ref #
+                  {% endif %}
                 </a>
                 {% if order.status == 'pending' %}
                   <form method="POST" action="{{ url_for('cancel_order', order_id=order.id) }}" onsubmit="return confirm('Cancel this order?');">
