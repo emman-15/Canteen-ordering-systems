@@ -85,16 +85,33 @@
   </div>
 </div>
 
-<!-- Status Filters -->
+<!-- Tabs: Pending vs Top-Up History -->
 <div class="card shadow-sm border-0 mb-4">
-  <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center gap-2">
-    <span class="small fw-bold text-muted me-2"><i class="bi bi-funnel me-1"></i>Filter Status:</span>
-    {% for s in ['all', 'pending', 'approved', 'rejected'] %}
-      <a href="{{ url_for('admin_topups', status=s) }}"
-         class="btn btn-sm {% if active_status == s %}btn-success{% else %}btn-outline-secondary border-0{% endif %} text-capitalize">
-        {{ s }}
+  <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <a href="{{ url_for('admin_topups', tab='pending') }}"
+         class="btn btn-sm fw-semibold {% if active_tab == 'pending' %}btn-success{% else %}btn-outline-secondary border-0{% endif %}">
+        <i class="bi bi-hourglass-split me-1"></i>Pending Top-Ups
+        <span class="badge {% if active_tab == 'pending' %}bg-light text-success{% else %}bg-warning text-dark{% endif %} ms-1">{{ pending_count }}</span>
       </a>
-    {% endfor %}
+      <a href="{{ url_for('admin_topups', tab='history') }}"
+         class="btn btn-sm fw-semibold {% if active_tab == 'history' %}btn-primary{% else %}btn-outline-secondary border-0{% endif %}">
+        <i class="bi bi-clock-history me-1"></i>Top-Up History
+        <span class="badge {% if active_tab == 'history' %}bg-light text-primary{% else %}bg-secondary-subtle text-secondary{% endif %} ms-1">{{ history_count }}</span>
+      </a>
+    </div>
+
+    {% if active_tab == 'history' %}
+      <div class="d-flex align-items-center gap-1">
+        <span class="small fw-bold text-muted me-1"><i class="bi bi-funnel me-1"></i>Filter:</span>
+        {% for s, lbl in [('all', 'All History'), ('approved', 'Approved'), ('rejected', 'Rejected')] %}
+          <a href="{{ url_for('admin_topups', tab='history', status=s) }}"
+             class="btn btn-sm {% if active_status == s %}btn-dark{% else %}btn-outline-secondary border-0{% endif %}">
+            {{ lbl }}
+          </a>
+        {% endfor %}
+      </div>
+    {% endif %}
   </div>
 </div>
 
@@ -161,7 +178,11 @@
             <tr>
               <td colspan="8" class="text-center py-5 text-muted">
                 <i class="bi bi-wallet2 fs-2 text-secondary d-block mb-2"></i>
-                No top-up requests match this filter.
+                {% if active_tab == 'pending' %}
+                  No pending top-up requests right now. Approved and rejected requests are in <a href="{{ url_for('admin_topups', tab='history') }}">Top-Up History</a>.
+                {% else %}
+                  No processed top-up history records match this filter.
+                {% endif %}
               </td>
             </tr>
           {% endfor %}
