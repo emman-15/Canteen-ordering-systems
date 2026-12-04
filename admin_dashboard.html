@@ -184,7 +184,13 @@
                     <div class="fw-semibold">{{ tx.user.name }}</div>
                     <small class="text-muted">{{ tx.provider }}</small>
                   </td>
-                  <td class="font-monospace small fw-semibold">{{ tx.reference_number }}</td>
+                  <td class="font-monospace small fw-semibold">
+                    {% if tx.reference_number.startswith('CASH-') %}
+                      <span class="text-muted fw-normal fst-italic">No Ref (Cash)</span>
+                    {% else %}
+                      {{ tx.reference_number }}
+                    {% endif %}
+                  </td>
                   <td class="fw-bold text-success">₱{{ '%.2f'|format(tx.amount) }}</td>
                   <td>
                     {% if tx.status == 'approved' %}
