@@ -143,7 +143,13 @@
               <td>
                 <span class="badge bg-primary-subtle text-primary border border-primary-subtle">{{ tx.provider }}</span>
               </td>
-              <td class="font-monospace fw-semibold">{{ tx.reference_number }}</td>
+              <td class="font-monospace fw-semibold">
+                {% if tx.reference_number.startswith('CASH-') %}
+                  <span class="text-muted fw-normal fst-italic">No Ref (Cash)</span>
+                {% else %}
+                  {{ tx.reference_number }}
+                {% endif %}
+              </td>
               <td class="fw-bold text-success fs-6">₱{{ '%.2f'|format(tx.amount) }}</td>
               <td class="small text-muted">{{ tx.created_at[:16].replace('T', ' ') }}</td>
               <td>
