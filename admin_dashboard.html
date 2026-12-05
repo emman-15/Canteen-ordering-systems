@@ -119,7 +119,7 @@
                 <th>Type</th>
                 <th>Total</th>
                 <th>Status</th>
-                <th class="pe-3 text-end">Time</th>
+                <th class="pe-3 text-end">Quick Action</th>
               </tr>
             </thead>
             <tbody>
@@ -128,7 +128,7 @@
                   <td class="ps-3 fw-bold">#{{ o.id }}</td>
                   <td>
                     <div>{{ o.user.name }}</div>
-                    <small class="text-muted">{{ o.items|length }} item(s)</small>
+                    <small class="text-muted">{{ o.items|length }} item(s) &bull; {{ o.created_at[11:16] }}</small>
                   </td>
                   <td>
                     <span class="badge {% if o.order_type == 'delivery' %}bg-primary-subtle text-primary{% else %}bg-success-subtle text-success{% endif %}">
@@ -139,13 +139,22 @@
                   <td>
                     <span class="badge badge-status badge-{{ o.status }}">{{ o.status }}</span>
                   </td>
-                  <td class="pe-3 text-end small text-muted">
-                    {{ o.created_at[11:16] }}
+                  <td class="pe-3 text-end">
+                    <form method="POST" action="{{ url_for('admin_order_status', order_id=o.id) }}" class="d-inline-flex gap-1">
+                      {% if o.status == 'pending' %}
+                        <button type="submit" name="status" value="preparing" class="btn btn-xs btn-primary py-0 px-2" style="font-size:0.74rem;" title="Prepare">▶</button>
+                        <button type="submit" name="status" value="ready" class="btn btn-xs btn-success py-0 px-2" style="font-size:0.74rem;" title="Ready">Ready</button>
+                      {% elif o.status == 'preparing' %}
+                        <button type="submit" name="status" value="ready" class="btn btn-xs btn-success py-0 px-2" style="font-size:0.74rem;">Ready</button>
+                      {% elif o.status == 'ready' %}
+                        <button type="submit" name="status" value="completed" class="btn btn-xs btn-success py-0 px-2" style="font-size:0.74rem;">Complete</button>
+                      {% endif %}
+                    </form>
                   </td>
                 </tr>
               {% else %}
                 <tr>
-                  <td colspan="6" class="text-center py-4 text-muted">No orders recorded yet.</td>
+                  <td colspan="6" class="text-center py-4 text-muted">No active orders right now.</td>
                 </tr>
               {% endfor %}
             </tbody>
