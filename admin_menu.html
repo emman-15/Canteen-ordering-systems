@@ -52,12 +52,20 @@
           <input type="text" name="prep_time" class="form-control" placeholder="15 mins" value="15 mins">
         </div>
 
-        <div class="col-md-6">
+        <div class="col-md-3">
+          <label class="form-label fw-semibold">Kitchen Status</label>
+          <select name="prep_status" class="form-select">
+            <option value="ready" selected>⚡ Ready Now (Express)</option>
+            <option value="cooking">🔥 Still Cooking</option>
+          </select>
+        </div>
+
+        <div class="col-md-5">
           <label class="form-label fw-semibold">Description</label>
           <input type="text" name="description" class="form-control" placeholder="Tender chicken braised with soy sauce, garlic, vinegar...">
         </div>
 
-        <div class="col-md-6">
+        <div class="col-md-4">
           <label class="form-label fw-semibold">Dish Image (Upload Photo or Paste URL)</label>
           <div class="d-flex gap-2 align-items-center">
             <img id="addImagePreview" src="" alt="Preview" class="d-none rounded-3 border" style="width:48px;height:48px;object-fit:cover;">
@@ -80,8 +88,12 @@
 
 <!-- Current Menu Table -->
 <div class="card shadow-sm border-0">
-  <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+  <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
     <h5 class="mb-0 fw-bold"><i class="bi bi-list-stars text-success me-2"></i>All Menu Items ({{ items|length }})</h5>
+    <div class="input-group input-group-sm" style="max-width: 280px;">
+      <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
+      <input type="text" id="adminMenuSearch" class="form-control" placeholder="Quick search dish or category..." oninput="filterMenuTable()">
+    </div>
   </div>
   <div class="card-body p-0">
     <div class="table-responsive">
@@ -93,14 +105,14 @@
             <th>Category</th>
             <th>Price</th>
             <th style="width: 155px;">Stock</th>
-            <th>Prep Time</th>
+            <th>Kitchen Status</th>
             <th>Status</th>
             <th class="pe-3 text-end">Actions</th>
           </tr>
         </thead>
         <tbody>
           {% for item in items %}
-            <tr>
+            <tr class="admin-menu-row" data-search="{{ (item.name ~ ' ' ~ item.category)|lower }}">
               <td class="ps-3 text-center">
                 {% if is_image_src(item.image_url) %}
                   <img src="{{ item.image_url }}" alt="{{ item.name }}" style="width:56px;height:56px;object-fit:cover;border-radius:10px;border:1px solid #e2e8f0;">
@@ -131,7 +143,22 @@
                   <small class="text-warning-emphasis fw-semibold">Low Stock</small>
                 {% endif %}
               </td>
-              <td class="small text-muted">{{ item.prep_time or '15 mins' }}</td>
+              <td>
+                {% set is_ready_now = (item.prep_status or 'ready') == 'ready' %}
+                <form method="POST" action="{{ url_for('admin_menu_prep_status', item_id=item.id) }}">
+                  <input type="hidden" name="prep_status" value="{{ 'cooking' if is_ready_now else 'ready' }}">
+                  <button type="submit"
+                          class="btn btn-sm {% if is_ready_now %}btn-success-subtle text-success border border-success-subtle{% else %}btn-warning-subtle text-warning-emphasis border border-warning-subtle{% endif %} fw-semibold"
+                          style="font-size:0.75rem;"
+                          title="Click to switch between Ready Now and Still Cooking">
+                    {% if is_ready_now %}
+                      ⚡ Ready Now
+                    {% else %}
+                      🔥 Cooking ({{ item.prep_time or '15 mins' }})
+                    {% endif %}
+                  </button>
+                </form>
+              </td>
               <td>
                 {% if item.available %}
                   <span class="badge bg-success-subtle text-success border border-success-subtle">Available</span>
@@ -267,6 +294,14 @@ function openEditImageModal(itemId, itemName) {
   prev.classList.add('d-none');
   const modal = new bootstrap.Modal(document.getElementById('editImageModal'));
   modal.show();
+}
+
+function filterMenuTable() {
+  const q = (document.getElementById('adminMenuSearch').value || '').trim().toLowerCase();
+  document.querySelectorAll('.admin-menu-row').forEach(function(row) {
+    const hay = row.getAttribute('data-search') || '';
+    row.style.display = (!q || hay.includes(q)) ? '' : 'none';
+  });
 }
 </script>
 {% endblock %}
