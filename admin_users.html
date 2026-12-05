@@ -2,14 +2,18 @@
 {% block title %}Students &amp; Wallets - CMDI Canteen Portal Admin{% endblock %}
 
 {% block content %}
-<div class="row align-items-center mb-4">
-  <div class="col-md-8">
+<div class="row align-items-center mb-4 g-2">
+  <div class="col-md-7">
     <h2 class="fw-bold mb-1">👥 Student Accounts &amp; Wallets</h2>
-    <p class="text-muted mb-0">View registered students, their latest submitted Reference #, and add counter cash wallet top-ups.</p>
+    <p class="text-muted mb-0">Search students, view their latest Reference #, and add counter cash top-ups quickly.</p>
   </div>
-  <div class="col-md-4 text-md-end mt-2 mt-md-0">
+  <div class="col-md-5 d-flex flex-wrap justify-content-md-end align-items-center gap-2">
+    <div class="input-group input-group-sm" style="max-width: 240px;">
+      <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
+      <input type="text" id="studentSearchInput" class="form-control" placeholder="Search name, email, phone..." oninput="filterStudents()">
+    </div>
     <span class="badge bg-secondary-subtle text-secondary border px-3 py-2">
-      Total Registered: {{ users|length }} Student(s)
+      {{ users|length }} Student(s)
     </span>
   </div>
 </div>
@@ -27,13 +31,13 @@
             <th>Current Balance</th>
             <th>Latest Ref #</th>
             <th>Registered</th>
-            <th class="pe-3 text-end" style="width: 340px;">Counter Top-Up (Add Cash)</th>
+            <th class="pe-3 text-end" style="width: 390px;">Counter Top-Up (Add Cash)</th>
           </tr>
         </thead>
         <tbody>
           {% for u in users %}
             {% set ltx = latest_txs.get(u.id) %}
-            <tr>
+            <tr class="student-row" data-search="{{ (u.name ~ ' ' ~ u.email ~ ' ' ~ (u.phone or ''))|lower }}">
               <td class="ps-3 fw-bold text-muted">#{{ u.id }}</td>
               <td class="fw-semibold">{{ u.name }}</td>
               <td>{{ u.email }}</td>
@@ -61,15 +65,22 @@
               </td>
               <td class="small text-muted">{{ u.created_at[:10] }}</td>
               <td class="pe-3 text-end">
-                <form method="POST" action="{{ url_for('admin_user_topup', user_id=u.id) }}" class="d-inline-flex gap-1 justify-content-end flex-nowrap">
-                  <div class="input-group input-group-sm" style="width: 110px;">
-                    <span class="input-group-text bg-white">₱</span>
-                    <input type="number" step="0.01" min="1" max="10000" name="amount" class="form-control" placeholder="100" required>
+                <form method="POST" action="{{ url_for('admin_user_topup', user_id=u.id) }}" class="d-inline-flex flex-column align-items-end gap-1">
+                  <div class="d-inline-flex gap-1 justify-content-end flex-nowrap">
+                    <div class="input-group input-group-sm" style="width: 105px;">
+                      <span class="input-group-text bg-white">₱</span>
+                      <input type="number" step="0.01" min="1" max="10000" name="amount" id="amt_{{ u.id }}" class="form-control" placeholder="100" required>
+                    </div>
+                    <input type="text" name="reference_number" class="form-control form-control-sm" style="width: 120px;" placeholder="Ref # (opt)" maxlength="50">
+                    <button type="submit" class="btn btn-sm btn-success">
+                      <i class="bi bi-plus-lg"></i> Add
+                    </button>
                   </div>
-                  <input type="text" name="reference_number" class="form-control form-control-sm" style="width: 135px;" placeholder="Ref # (optional)" maxlength="50">
-                  <button type="submit" class="btn btn-sm btn-success">
-                    <i class="bi bi-plus-lg"></i> Add
-                  </button>
+                  <div class="d-flex gap-1">
+                    {% for quick_amt in [50, 100, 200, 500] %}
+                      <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" style="font-size:0.7rem;" onclick="document.getElementById('amt_{{ u.id }}').value='{{ quick_amt }}'">+₱{{ quick_amt }}</button>
+                    {% endfor %}
+                  </div>
                 </form>
               </td>
             </tr>
@@ -83,4 +94,16 @@
     </div>
   </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function filterStudents() {
+  const q = (document.getElementById('studentSearchInput').value || '').trim().toLowerCase();
+  document.querySelectorAll('.student-row').forEach(function(row) {
+    const hay = row.getAttribute('data-search') || '';
+    row.style.display = (!q || hay.includes(q)) ? '' : 'none';
+  });
+}
+</script>
 {% endblock %}
