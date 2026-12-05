@@ -139,14 +139,35 @@
               <td class="pe-3 text-end">
                 {% if order.status == 'cancelled' %}
                   <span class="small text-muted">Cancelled by Customer</span>
+                {% elif active_tab == 'active' %}
+                  <div class="d-inline-flex flex-wrap gap-1 justify-content-end align-items-center">
+                    <form method="POST" action="{{ url_for('admin_order_status', order_id=order.id) }}" class="d-inline-flex gap-1">
+                      {% if order.status == 'pending' %}
+                        <button type="submit" name="status" value="preparing" class="btn btn-sm btn-primary fw-semibold" title="Start Preparing">
+                          ▶ Prepare
+                        </button>
+                        <button type="submit" name="status" value="ready" class="btn btn-sm btn-success fw-semibold" title="Skip straight to Ready (for pre-cooked meals)">
+                          🔔 Ready
+                        </button>
+                      {% elif order.status == 'preparing' %}
+                        <button type="submit" name="status" value="ready" class="btn btn-sm btn-success fw-semibold">
+                          🔔 Mark Ready
+                        </button>
+                      {% elif order.status == 'ready' %}
+                        <button type="submit" name="status" value="completed" class="btn btn-sm btn-success fw-semibold">
+                          ✅ Complete
+                        </button>
+                      {% endif %}
+                    </form>
+                  </div>
                 {% else %}
                   <form method="POST" action="{{ url_for('admin_order_status', order_id=order.id) }}" class="d-inline-flex gap-1 justify-content-end">
-                    <select name="status" class="form-select form-select-sm" style="width: 125px;">
+                    <select name="status" class="form-select form-select-sm" style="width: 120px;">
                       {% for st in ['pending', 'preparing', 'ready', 'completed'] %}
                         <option value="{{ st }}" {% if order.status == st %}selected{% endif %}>{{ st|capitalize }}</option>
                       {% endfor %}
                     </select>
-                    <button type="submit" class="btn btn-sm btn-success">Set</button>
+                    <button type="submit" class="btn btn-sm btn-outline-secondary">Set</button>
                   </form>
                 {% endif %}
               </td>
@@ -168,4 +189,31 @@
     </div>
   </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+{% if active_tab == 'active' %}
+<script>
+(function() {
+  const initial = JSON.stringify([
+    {% for o in orders %}
+      {"id": {{ o.id }}, "status": {{ o.status|tojson }}, "payment_status": {{ o.payment_status|tojson }}}{{ "," if not loop.last else "" }}
+    {% endfor %}
+  ]);
+  setInterval(function() {
+    if (document.activeElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+    fetch('{{ url_for("api_admin_orders_summary") }}', { credentials: 'same-origin' })
+      .then(function(r) { return r.ok ? r.json() : null; })
+      .then(function(data) {
+        if (!data || !data.snapshot) return;
+        const nextSnap = JSON.stringify(data.snapshot);
+        if (nextSnap !== initial && {{ 'true' if active_status == 'all' and active_type == 'all' else 'false' }}) {
+          window.location.reload();
+        }
+      })
+      .catch(function() {});
+  }, 10000);
+})();
+</script>
+{% endif %}
 {% endblock %}
