@@ -2,11 +2,18 @@
 {% block title %}Cashless Wallet - CMDI Canteen Portal{% endblock %}
 
 {% block content %}
-<div class="row mb-4">
-  <div class="col-12">
+<div class="row mb-4 align-items-center">
+  <div class="col-md-8">
     <h2 class="fw-bold mb-1">💳 Cashless Student Wallet</h2>
-    <p class="text-muted">Submit a top-up request with your payment reference number. Funds are added once verified and approved by the canteen admin.</p>
+    <p class="text-muted mb-0">Add funds instantly with GCash/Maya or submit a Cash counter top-up request.</p>
   </div>
+  {% if cart_count > 0 %}
+    <div class="col-md-4 text-md-end mt-2 mt-md-0">
+      <a href="{{ url_for('checkout') }}" class="btn btn-warning fw-bold shadow-sm">
+        <i class="bi bi-bag-check me-1"></i>Back to Checkout ({{ cart_count }})
+      </a>
+    </div>
+  {% endif %}
 </div>
 
 <div class="row g-4 justify-content-center">
