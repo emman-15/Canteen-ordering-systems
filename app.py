@@ -130,6 +130,7 @@ class MenuItem(db.Model):
     category = db.Column(db.String(50), default='General')
     available = db.Column(db.Boolean, default=True)
     stock = db.Column(db.Integer, nullable=False, default=20)
+    prep_status = db.Column(db.String(20), nullable=False, default='ready')
     image_url = db.Column(db.Text, default='')
     prep_time = db.Column(db.String(30), default='15 mins')
 
@@ -237,6 +238,11 @@ def init_db():
         if 'stock' not in menu_cols:
             db.session.execute(db.text(
                 'ALTER TABLE menu_item ADD COLUMN stock INTEGER NOT NULL DEFAULT 20'
+            ))
+            db.session.commit()
+        if 'prep_status' not in menu_cols:
+            db.session.execute(db.text(
+                "ALTER TABLE menu_item ADD COLUMN prep_status VARCHAR(20) NOT NULL DEFAULT 'ready'"
             ))
             db.session.commit()
         if db.engine.dialect.name == 'postgresql':
@@ -1062,21 +1068,25 @@ def menu():
     category_filter = request.args.get('category', '').strip()
     search_query = request.args.get('q', '').strip()
     append_mode = request.args.get('add') == '1'
+    ready_only = request.args.get('ready') == '1'
     query = MenuItem.query
     if category_filter and category_filter != 'All':
         query = query.filter_by(category=category_filter)
+    if ready_only:
+        query = query.filter_by(prep_status='ready')
     if search_query:
         query = query.filter(MenuItem.name.ilike(f'%{search_query}%'))
     items = query.order_by(
         MenuItem.available.desc(),
         db.case((MenuItem.stock > 0, 0), else_=1),
+        db.case((MenuItem.prep_status == 'ready', 0), else_=1),
         MenuItem.category,
         MenuItem.name
     ).all()
     all_categories = [c[0] for c in db.session.query(MenuItem.category).distinct().order_by(MenuItem.category).all()]
     return render_template('menu.html', items=items, categories=all_categories,
                            active_category=category_filter or 'All', search_query=search_query,
-                           append_mode=append_mode)
+                           append_mode=append_mode, ready_only=ready_only)
 
 
 @app.route('/order-now/<int:item_id>', methods=['POST'])
@@ -1452,6 +1462,19 @@ def orders():
     user = current_user()
     return render_template('orders.html',
                            orders=Order.query.filter_by(user_id=user.id).order_by(Order.created_at.desc()).all())
+
+
+@app.route('/api/my-orders-status')
+@login_required
+def api_my_orders_status():
+    user = current_user()
+    rows = Order.query.filter_by(user_id=user.id).order_by(Order.id.desc()).limit(20).all()
+    return jsonify({
+        'orders': [
+            {'id': o.id, 'status': o.status, 'payment_status': o.payment_status}
+            for o in rows
+        ]
+    })
 
 
 @app.route('/orders/cancel/<int:order_id>', methods=['POST'])
@@ -1984,13 +2007,27 @@ def admin_orders():
 
     active_count = Order.query.filter(Order.status.in_(['pending', 'preparing', 'ready'])).count()
     history_count = Order.query.filter(Order.status.in_(['completed', 'cancelled'])).count()
+    order_list = query.order_by(Order.created_at.desc()).all()
     return render_template('admin_orders.html',
-                           orders=query.order_by(Order.created_at.desc()).all(),
+                           orders=order_list,
                            active_tab=tab,
                            active_status=status_filter,
                            active_type=type_filter,
                            active_count=active_count,
                            history_count=history_count)
+
+
+@app.route('/api/admin-orders-summary')
+@login_required
+@admin_required
+def api_admin_orders_summary():
+    active = Order.query.filter(Order.status.in_(['pending', 'preparing', 'ready'])).order_by(Order.id.desc()).all()
+    pending_topups = WalletTransaction.query.filter_by(status='pending').count()
+    return jsonify({
+        'active_count': len(active),
+        'pending_topups': pending_topups,
+        'snapshot': [{'id': o.id, 'status': o.status, 'payment_status': o.payment_status} for o in active],
+    })
 
 
 @app.route('/admin/orders/status/<int:order_id>', methods=['POST'])
@@ -2060,6 +2097,9 @@ def admin_menu_add():
     category = request.form.get('category', 'General').strip() or 'General'
     image_src = extract_uploaded_image(request)
     prep_time = request.form.get('prep_time', '15 mins').strip() or '15 mins'
+    prep_status = request.form.get('prep_status', 'ready').strip().lower()
+    if prep_status not in ('ready', 'cooking'):
+        prep_status = 'ready'
     try:
         price = float(request.form.get('price', 0))
     except ValueError:
@@ -2073,9 +2113,28 @@ def admin_menu_add():
         return redirect(url_for('admin_menu'))
     db.session.add(MenuItem(name=name, description=description, price=price,
                              category=category, available=True, stock=stock,
+                             prep_status=prep_status,
                              image_url=image_src or '🍽️', prep_time=prep_time))
     db.session.commit()
     flash(f'Added "{name}" (Stock: {stock}) to the menu.', 'success')
+    return redirect(url_for('admin_menu'))
+
+
+@app.route('/admin/menu/prep-status/<int:item_id>', methods=['POST'])
+@login_required
+@admin_required
+def admin_menu_prep_status(item_id):
+    item = MenuItem.query.get(item_id)
+    if not item:
+        flash('Menu item not found.', 'danger')
+        return redirect(url_for('admin_menu'))
+    new_ps = request.form.get('prep_status', '').strip().lower()
+    if new_ps not in ('ready', 'cooking'):
+        new_ps = 'cooking' if item.prep_status == 'ready' else 'ready'
+    item.prep_status = new_ps
+    db.session.commit()
+    label = 'Ready Now (Express)' if new_ps == 'ready' else 'Still Cooking'
+    flash(f'"{item.name}" marked as {label}.', 'info')
     return redirect(url_for('admin_menu'))
 
 
