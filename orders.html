@@ -32,6 +32,20 @@
           </div>
 
           <div class="card-body">
+            {% if order.status == 'ready' %}
+              <div class="alert alert-success py-2 px-3 d-flex align-items-center justify-content-between mb-3 shadow-sm">
+                <div class="small fw-bold">
+                  <i class="bi bi-megaphone-fill me-2"></i>
+                  {% if order.order_type == 'delivery' %}
+                    Ready for Delivery! Watch out for your meal.
+                  {% else %}
+                    Ready for Express Pickup! Show this Order Number at the counter:
+                  {% endif %}
+                </div>
+                <span class="badge bg-success fs-6 ms-2">#{{ order.id }}</span>
+              </div>
+            {% endif %}
+
             <!-- Visual Order Stepper Tracker (for active orders) -->
             {% if order.status != 'cancelled' %}
               <div class="order-stepper">
@@ -171,5 +185,34 @@
       </a>
     </div>
   </div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if orders %}
+<script>
+(function() {
+  const initialSnapshot = JSON.stringify([
+    {% for o in orders[:20] %}
+      {"id": {{ o.id }}, "status": {{ o.status|tojson }}, "payment_status": {{ o.payment_status|tojson }}}{{ "," if not loop.last else "" }}
+    {% endfor %}
+  ]);
+  const hasActive = {{ 'true' if orders|selectattr('status', 'in', ['pending', 'preparing', 'ready'])|list else 'false' }};
+  if (!hasActive) return;
+
+  setInterval(function() {
+    fetch('{{ url_for("api_my_orders_status") }}', { credentials: 'same-origin' })
+      .then(function(r) { return r.ok ? r.json() : null; })
+      .then(function(data) {
+        if (!data || !data.orders) return;
+        const nextSnapshot = JSON.stringify(data.orders);
+        if (nextSnapshot !== initialSnapshot) {
+          window.location.reload();
+        }
+      })
+      .catch(function() {});
+  }, 8000);
+})();
+</script>
 {% endif %}
 {% endblock %}
