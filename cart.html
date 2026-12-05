@@ -43,6 +43,11 @@
                     <div>
                       <div class="fw-bold">{{ li.item.name }}</div>
                       <small class="text-muted">{{ li.item.category }}</small>
+                      {% if (li.item.prep_status or 'ready') == 'ready' %}
+                        <span class="badge bg-success-subtle text-success ms-1" style="font-size:0.7rem;">⚡ Ready Now</span>
+                      {% else %}
+                        <span class="badge bg-warning-subtle text-warning-emphasis ms-1" style="font-size:0.7rem;">🔥 Cooking (~{{ li.item.prep_time or '15 mins' }})</span>
+                      {% endif %}
                     </div>
                   </div>
                 </td>
@@ -139,11 +144,16 @@
           <!-- 2. Pickup / Delivery Time -->
           <div class="mb-3">
             <label class="form-label fw-bold" id="timeLabel">2. Preferred Pickup Time</label>
+            <div class="d-flex flex-wrap gap-1 mb-2">
+              {% for slot in ['ASAP', '10:00 AM Break', '12:00 PM Lunch', '3:00 PM Break'] %}
+                <button type="button" class="btn btn-outline-success btn-sm rounded-pill px-2 py-0" style="font-size:0.75rem;" onclick="setPickupTime('{{ slot }}')">{{ slot }}</button>
+              {% endfor %}
+            </div>
             <div class="input-group">
               <span class="input-group-text bg-white"><i class="bi bi-clock"></i></span>
-              <input type="text" name="pickup_time" class="form-control" placeholder="e.g. ASAP (15 mins), 12:30 PM, or 1:00 PM" required value="ASAP">
+              <input type="text" name="pickup_time" id="pickupTimeInput" class="form-control" placeholder="e.g. ASAP (15 mins), 12:30 PM, or 1:00 PM" required value="ASAP">
             </div>
-            <div class="form-text small">Tell kitchen staff when you want your meal ready.</div>
+            <div class="form-text small">Tap a break time or enter when you want your meal ready.</div>
           </div>
 
           <!-- 3. Special Instructions -->
@@ -355,6 +365,11 @@ function togglePaymentMethod() {
     box.classList.add('d-none');
   }
   refInput.required = false;
+}
+
+function setPickupTime(val) {
+  const inp = document.getElementById('pickupTimeInput');
+  if (inp) inp.value = val;
 }
 
 function copyText(elementId, btn) {
