@@ -88,11 +88,12 @@
           </div>
 
           {% set k2c_ps = payment_settings.get('k2c') %}
+          {% set xendit_active = (active_gateway == 'xendit') %}
           {% if gateway_enabled %}
             <div id="walletPaymongoBox" class="p-3 mb-3 rounded-3 border bg-light text-center">
               <div class="fw-bold small mb-1" style="color:var(--cmdi-blue);">{{ gateway_label }} Secure Checkout</div>
               <div class="small text-muted">
-                You will be redirected to <strong>{{ gateway_label }}</strong> to authorize your GCash / Maya payment{% if active_gateway == 'paymongo' %} (min ₱20.00){% endif %}. Funds are credited automatically.
+                You will be redirected to <strong>{{ gateway_label }}</strong> to authorize your GCash / Maya{% if xendit_active %} / konek2CARD (K2C){% endif %} payment{% if active_gateway == 'paymongo' %} (min ₱20.00){% endif %}. Funds are credited automatically.
               </div>
             </div>
             <div id="walletQrGcash" class="d-none"></div>
@@ -246,6 +247,7 @@
 {% block scripts %}
 <script>
 const GATEWAY_ENABLED = {{ 'true' if gateway_enabled else 'false' }};
+const XENDIT_ACTIVE = {{ 'true' if active_gateway == 'xendit' else 'false' }};
 function setAmount(val) {
   document.getElementById('amountInput').value = val.toFixed(2);
 }
@@ -254,16 +256,17 @@ function toggleWalletQR() {
   const isMaya = document.getElementById('provMaya').checked;
   const isK2c = document.getElementById('provK2c').checked;
   const isCash = document.getElementById('provCash').checked;
+  const k2cUsesGateway = isK2c && XENDIT_ACTIVE;
   const pmBox = document.getElementById('walletPaymongoBox');
-  if (pmBox) pmBox.classList.toggle('d-none', isCash || isK2c);
+  if (pmBox) pmBox.classList.toggle('d-none', isCash || (isK2c && !XENDIT_ACTIVE));
   document.getElementById('walletQrGcash').classList.toggle('d-none', !isGcash || GATEWAY_ENABLED);
   document.getElementById('walletQrMaya').classList.toggle('d-none', !isMaya || GATEWAY_ENABLED);
-  document.getElementById('walletQrK2c').classList.toggle('d-none', !isK2c);
+  document.getElementById('walletQrK2c').classList.toggle('d-none', !isK2c || XENDIT_ACTIVE);
   document.getElementById('walletCashNote').classList.toggle('d-none', !isCash);
   const refGroup = document.getElementById('walletRefGroup');
   const refInput = document.getElementById('referenceInput');
   if (refGroup && refInput) {
-    const needsManualRef = isK2c || (!isCash && !GATEWAY_ENABLED);
+    const needsManualRef = (isK2c && !k2cUsesGateway) || (!isCash && !GATEWAY_ENABLED);
     refGroup.classList.toggle('d-none', !needsManualRef);
     refInput.required = needsManualRef;
     if (!needsManualRef) refInput.value = '';
