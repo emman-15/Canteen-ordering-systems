@@ -133,6 +133,7 @@ class User(db.Model):
     orders = db.relationship('Order', backref='user', lazy=True, cascade='all, delete-orphan')
     wallet_transactions = db.relationship('WalletTransaction', backref='user', lazy=True, cascade='all, delete-orphan')
     notifications = db.relationship('Notification', backref='user', lazy=True, cascade='all, delete-orphan')
+    cook_to_order_requests = db.relationship('CookToOrderRequest', backref='user', lazy=True, cascade='all, delete-orphan')
 
 
 class Notification(db.Model):
@@ -198,11 +199,36 @@ class Order(db.Model):
     pickup_time = db.Column(db.String(60), default='ASAP')
     delivery_location = db.Column(db.String(255), default='')
     special_instructions = db.Column(db.Text, default='')
+    cook_to_order = db.Column(db.Boolean, nullable=False, default=False)
     proof_of_delivery = db.Column(db.Text, nullable=True, default='')
     proof_note = db.Column(db.String(255), nullable=True, default='')
     delivered_at = db.Column(db.String(50), nullable=True, default='')
     created_at = db.Column(db.String(50), default=lambda: datetime.utcnow().isoformat())
     items = db.relationship('OrderItem', backref='order', lazy=True, cascade='all, delete-orphan')
+
+
+class CookToOrderRequest(db.Model):
+    __tablename__ = 'cook_to_order_request'
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    dish_name = db.Column(db.String(150), nullable=False)
+    servings = db.Column(db.Integer, nullable=False, default=1)
+    cooking_style = db.Column(db.Text, nullable=False, default='')
+    order_type = db.Column(db.String(30), nullable=False, default='pickup')
+    delivery_location = db.Column(db.String(255), nullable=True, default='')
+    preferred_time = db.Column(db.String(60), nullable=False, default='ASAP')
+    quoted_price = db.Column(db.Float, nullable=True, default=0.0)
+    payment_method = db.Column(db.String(30), nullable=False, default='wallet')
+    payment_status = db.Column(db.String(30), nullable=False, default='unpaid')
+    payment_reference = db.Column(db.String(100), nullable=True, default='')
+    paymongo_session_id = db.Column(db.String(100), nullable=True, default='', index=True)
+    xendit_invoice_id = db.Column(db.String(100), nullable=True, default='', index=True)
+    status = db.Column(db.String(30), nullable=False, default='requested')
+    admin_note = db.Column(db.String(255), nullable=True, default='')
+    proof_of_delivery = db.Column(db.Text, nullable=True, default='')
+    proof_note = db.Column(db.String(255), nullable=True, default='')
+    delivered_at = db.Column(db.String(50), nullable=True, default='')
+    created_at = db.Column(db.String(50), nullable=False, default=lambda: datetime.utcnow().isoformat())
 
 
 class OrderItem(db.Model):
@@ -301,6 +327,11 @@ def init_db():
                 'ALTER TABLE "order" ADD COLUMN delivered_at VARCHAR(50) DEFAULT \'\''
             ))
             db.session.commit()
+        if 'cook_to_order' not in order_cols:
+            db.session.execute(db.text(
+                'ALTER TABLE "order" ADD COLUMN cook_to_order BOOLEAN NOT NULL DEFAULT FALSE'
+            ))
+            db.session.commit()
     if 'menu_item' in tables:
         menu_cols = [c['name'] for c in inspector.get_columns('menu_item')]
         if 'stock' not in menu_cols:
@@ -319,6 +350,7 @@ def init_db():
                 ('payment_setting', ('qr_image',)),
                 ('user', ('profile_image',)),
                 ('order', ('special_instructions', 'proof_of_delivery')),
+                ('cook_to_order_request', ('cooking_style', 'proof_of_delivery')),
             ):
                 if tbl_name in tables:
                     for col in inspector.get_columns(tbl_name):
@@ -660,6 +692,25 @@ def _fulfill_paymongo_session(session_data):
             db.session.commit()
         return True, 'order', order
 
+    cook_req = CookToOrderRequest.query.filter_by(paymongo_session_id=cs_id).first()
+    if cook_req:
+        if cook_req.payment_status != 'paid' and cook_req.status not in ('declined', 'cancelled'):
+            cook_req.payment_status = 'paid'
+            cook_req.payment_reference = pay_ref or cs_id
+            add_notification(
+                cook_req.user_id,
+                f'Cook-to-Order #{cook_req.id} Payment Confirmed',
+                f'Your PayMongo {cook_req.payment_method.upper()} payment of P{cook_req.quoted_price:.2f} (Ref: {cook_req.payment_reference}) succeeded.',
+                url_for('cook_to_order'),
+            )
+            notify_admins(
+                f'PayMongo Paid Cook-to-Order #{cook_req.id}',
+                f'{cook_req.user.name} paid Cook-to-Order #{cook_req.id} "{cook_req.dish_name}" (P{cook_req.quoted_price:.2f}) via PayMongo.',
+                url_for('admin_cook_to_order'),
+            )
+            db.session.commit()
+        return True, 'cook_to_order', cook_req
+
     return False, None, None
 
 
@@ -731,7 +782,7 @@ def _xendit_request(method, path, payload=None):
 
 
 def _create_xendit_invoice(external_id, amount, payer_email, description, method_choice, success_url, cancel_url, items=None):
-    channel = 'GCASH' if method_choice.lower() == 'gcash' else 'PAYMAYA'
+    mc = (method_choice or '').strip().lower()
     payload = {
         'external_id': external_id,
         'amount': round(float(amount), 2),
@@ -740,8 +791,12 @@ def _create_xendit_invoice(external_id, amount, payer_email, description, method
         'description': description,
         'success_redirect_url': success_url,
         'failure_redirect_url': cancel_url,
-        'payment_methods': [channel],
     }
+    if mc == 'gcash':
+        payload['payment_methods'] = ['GCASH']
+    elif mc == 'maya':
+        payload['payment_methods'] = ['PAYMAYA']
+    # Note: for konek2CARD (K2C), omit payment_methods filter so Xendit opens all enabled PH bank/QRPh/e-wallet channels.
     if items:
         payload['items'] = items
 
@@ -801,6 +856,25 @@ def _fulfill_xendit_invoice(inv_data):
             db.session.commit()
         return True, 'order', order
 
+    cook_req = CookToOrderRequest.query.filter_by(xendit_invoice_id=inv_id).first()
+    if cook_req:
+        if cook_req.payment_status != 'paid' and cook_req.status not in ('declined', 'cancelled'):
+            cook_req.payment_status = 'paid'
+            cook_req.payment_reference = inv_data.get('payment_id') or inv_id
+            add_notification(
+                cook_req.user_id,
+                f'Cook-to-Order #{cook_req.id} Payment Confirmed',
+                f'Your Xendit {cook_req.payment_method.upper()} payment of P{cook_req.quoted_price:.2f} (Ref: {cook_req.payment_reference}) succeeded.',
+                url_for('cook_to_order'),
+            )
+            notify_admins(
+                f'Xendit Paid Cook-to-Order #{cook_req.id}',
+                f'{cook_req.user.name} paid Cook-to-Order #{cook_req.id} "{cook_req.dish_name}" (P{cook_req.quoted_price:.2f}) via Xendit {cook_req.payment_method.upper()}.',
+                url_for('admin_cook_to_order'),
+            )
+            db.session.commit()
+        return True, 'cook_to_order', cook_req
+
     return False, None, None
 
 
@@ -825,13 +899,18 @@ def inject_globals():
     cart = get_cart()
     user = current_user()
     pending_topups_count = 0
+    pending_cook_orders_count = 0
     notifications = []
     unread_notifications_count = 0
     if session.get('role') == 'admin':
         try:
             pending_topups_count = WalletTransaction.query.filter_by(status='pending').count()
+            pending_cook_orders_count = CookToOrderRequest.query.filter(
+                CookToOrderRequest.status.in_(['requested', 'quoted', 'cooking', 'ready'])
+            ).count()
         except Exception:
             pending_topups_count = 0
+            pending_cook_orders_count = 0
     if user:
         try:
             notifications = Notification.query.filter_by(user_id=user.id).order_by(Notification.id.desc()).limit(10).all()
@@ -853,6 +932,7 @@ def inject_globals():
         current_user=user,
         cart_count=sum(cart.values()) if cart else 0,
         pending_topups_count=pending_topups_count,
+        pending_cook_orders_count=pending_cook_orders_count,
         notifications=notifications,
         unread_notifications_count=unread_notifications_count,
         is_image_src=is_image_src,
@@ -1406,6 +1486,7 @@ def checkout():
         payment_method = 'wallet'
     payment_reference = request.form.get('payment_reference', '').strip()
     special_instructions = request.form.get('special_instructions', '').strip()
+    cook_to_order = request.form.get('cook_to_order') in ('1', 'on', 'true', 'yes')
     total = 0.0
     order_items_to_create = []
     menu_items_to_deduct = []
@@ -1426,7 +1507,10 @@ def checkout():
 
     payment_status = 'paid'
     active_gw = get_active_gateway()
-    use_gateway_checkout = payment_method in ('gcash', 'maya') and active_gw in ('xendit', 'paymongo')
+    use_gateway_checkout = (
+        (payment_method in ('gcash', 'maya') and active_gw in ('xendit', 'paymongo'))
+        or (payment_method == 'k2c' and active_gw == 'xendit')
+    )
     if payment_method == 'wallet':
         if user.wallet_balance < total:
             flash(f'Insufficient balance! Need P{total - user.wallet_balance:.2f} more.', 'danger')
@@ -1480,6 +1564,7 @@ def checkout():
         status='pending', pickup_time=pickup_time,
         delivery_location=delivery_location if order_type == 'delivery' else '',
         special_instructions=special_instructions,
+        cook_to_order=cook_to_order,
         created_at=datetime.utcnow().isoformat()
     )
     db.session.add(new_order)
@@ -1581,7 +1666,7 @@ def order_pay(order_id):
         return redirect(url_for('orders'))
 
     active_gw = get_active_gateway()
-    if order.payment_method in ('gcash', 'maya') and active_gw in ('xendit', 'paymongo'):
+    if (order.payment_method in ('gcash', 'maya') and active_gw in ('xendit', 'paymongo')) or (order.payment_method == 'k2c' and active_gw == 'xendit'):
         if order.status == 'cancelled':
             flash('This order was cancelled.', 'warning')
             return redirect(url_for('orders'))
@@ -1742,6 +1827,238 @@ def cancel_order(order_id):
 
 
 # ---------------------------------------------------------------------------
+# COOK-TO-ORDER REQUESTS
+# ---------------------------------------------------------------------------
+
+@app.route('/cook-to-order', methods=['GET', 'POST'])
+@login_required
+def cook_to_order():
+    user = current_user()
+    if request.method == 'POST':
+        dish_name = request.form.get('dish_name', '').strip()[:150]
+        cooking_style = request.form.get('cooking_style', '').strip()
+        try:
+            servings = max(1, min(50, int(request.form.get('servings', 1))))
+        except ValueError:
+            servings = 1
+        order_type = request.form.get('order_type', 'pickup').strip().lower()
+        if order_type not in ('pickup', 'delivery'):
+            order_type = 'pickup'
+        delivery_location = request.form.get('delivery_location', '').strip()[:255]
+        preferred_time = request.form.get('preferred_time', 'ASAP').strip()[:60] or 'ASAP'
+
+        if not dish_name:
+            flash('Please enter the dish or meal you want cooked.', 'danger')
+            return redirect(url_for('cook_to_order'))
+        if order_type == 'delivery' and not delivery_location:
+            flash('Please enter your delivery location or room.', 'danger')
+            return redirect(url_for('cook_to_order'))
+
+        pr = CookToOrderRequest(
+            user_id=user.id,
+            dish_name=dish_name,
+            servings=servings,
+            cooking_style=cooking_style,
+            order_type=order_type,
+            delivery_location=delivery_location if order_type == 'delivery' else '',
+            preferred_time=preferred_time,
+            quoted_price=0.0,
+            payment_method='wallet',
+            payment_status='unpaid',
+            status='requested',
+            created_at=datetime.utcnow().isoformat(),
+        )
+        db.session.add(pr)
+        db.session.flush()
+        notify_admins(
+            f'New Cook-to-Order Request #{pr.id}',
+            f'{user.name} requested "{dish_name}" x{servings} ({preferred_time}).',
+            url_for('admin_cook_to_order'),
+        )
+        db.session.commit()
+        flash(f'Cook-to-Order Request #{pr.id} submitted! Wait for the kitchen price quote before paying.', 'success')
+        return redirect(url_for('cook_to_order'))
+
+    tab = request.args.get('tab', 'active').strip().lower()
+    if tab not in ('active', 'history'):
+        tab = 'active'
+    active_statuses = ['requested', 'quoted', 'cooking', 'ready']
+    history_statuses = ['completed', 'declined', 'cancelled']
+    if tab == 'active':
+        query = CookToOrderRequest.query.filter_by(user_id=user.id).filter(CookToOrderRequest.status.in_(active_statuses))
+    else:
+        query = CookToOrderRequest.query.filter_by(user_id=user.id).filter(CookToOrderRequest.status.in_(history_statuses))
+    active_count = CookToOrderRequest.query.filter_by(user_id=user.id).filter(CookToOrderRequest.status.in_(active_statuses)).count()
+    history_count = CookToOrderRequest.query.filter_by(user_id=user.id).filter(CookToOrderRequest.status.in_(history_statuses)).count()
+    return render_template('cook_to_order.html',
+                           requests_list=query.order_by(CookToOrderRequest.id.desc()).all(),
+                           active_tab=tab,
+                           active_count=active_count,
+                           history_count=history_count,
+                           payment_settings=get_payment_settings())
+
+
+@app.route('/cook-to-order/<int:req_id>/pay', methods=['POST'])
+@login_required
+def cook_to_order_pay(req_id):
+    user = current_user()
+    pr = CookToOrderRequest.query.filter_by(id=req_id, user_id=user.id).first()
+    if not pr:
+        flash('Cook-to-Order request not found.', 'danger')
+        return redirect(url_for('cook_to_order'))
+    if pr.status in ('declined', 'cancelled'):
+        flash('This Cook-to-Order request is no longer active.', 'warning')
+        return redirect(url_for('cook_to_order'))
+    if (pr.quoted_price or 0.0) <= 0:
+        flash('Please wait for the canteen admin to set the price quote first.', 'warning')
+        return redirect(url_for('cook_to_order'))
+    if pr.payment_status == 'paid':
+        flash(f'Cook-to-Order #{pr.id} is already paid.', 'info')
+        return redirect(url_for('cook_to_order'))
+
+    payment_method = request.form.get('payment_method', 'wallet').strip().lower()
+    if payment_method not in ('wallet', 'gcash', 'maya', 'k2c', 'cash'):
+        payment_method = 'wallet'
+    payment_reference = request.form.get('payment_reference', '').strip()
+    active_gw = get_active_gateway()
+    amount = round(float(pr.quoted_price), 2)
+
+    if payment_method == 'wallet':
+        if user.wallet_balance < amount:
+            flash(f'Insufficient wallet balance! Need P{amount - user.wallet_balance:.2f} more.', 'danger')
+            return redirect(url_for('wallet'))
+        user.wallet_balance -= amount
+        pr.payment_method = 'wallet'
+        pr.payment_status = 'paid'
+        pr.payment_reference = ''
+        notify_admins(
+            f'Cook-to-Order #{pr.id} Paid (Wallet)',
+            f'{user.name} paid P{amount:.2f} via Wallet for Cook-to-Order #{pr.id} "{pr.dish_name}".',
+            url_for('admin_cook_to_order'),
+        )
+        db.session.commit()
+        flash(f'Cook-to-Order #{pr.id} paid via CMDI Wallet (P{amount:.2f})!', 'success')
+        return redirect(url_for('cook_to_order'))
+
+    if (payment_method in ('gcash', 'maya') and active_gw in ('xendit', 'paymongo')) or (payment_method == 'k2c' and active_gw == 'xendit'):
+        pr.payment_method = payment_method
+        pr.payment_status = 'awaiting_payment'
+        if active_gw == 'xendit':
+            inv_id, inv_url, xd_err = _create_xendit_invoice(
+                external_id=f'cmdi-custom-{pr.id}-{secrets.token_hex(2)}',
+                amount=amount,
+                payer_email=user.email,
+                description=f'CMDI Cook-to-Order #{pr.id}: {pr.dish_name} x{pr.servings}',
+                method_choice=payment_method,
+                success_url=url_for('xendit_success', kind='cook_to_order', item_id=pr.id, _external=True),
+                cancel_url=url_for('xendit_cancel', kind='cook_to_order', item_id=pr.id, _external=True),
+                items=[{'name': f'Cook-to-Order: {pr.dish_name}', 'quantity': pr.servings, 'price': round(amount / max(1, pr.servings), 2)}],
+            )
+            if xd_err:
+                db.session.rollback()
+                flash(xd_err, 'danger')
+                return redirect(url_for('cook_to_order'))
+            pr.xendit_invoice_id = inv_id
+            db.session.commit()
+            return redirect(inv_url)
+
+        if amount < 20.0:
+            flash('PayMongo requires a minimum of P20.00 for GCash or Maya payments.', 'warning')
+            return redirect(url_for('cook_to_order'))
+        pm_type = 'gcash' if payment_method == 'gcash' else 'paymaya'
+        cs_id, checkout_url, pm_err = _create_paymongo_checkout(
+            line_items=[{
+                'name': f'Cook-to-Order #{pr.id}: {pr.dish_name} x{pr.servings}',
+                'amount': int(round(amount * 100)),
+                'currency': 'PHP',
+                'quantity': 1,
+            }],
+            payment_method_types=[pm_type],
+            description=f'CMDI Cook-to-Order #{pr.id}',
+            success_url=url_for('paymongo_success', kind='cook_to_order', item_id=pr.id, _external=True),
+            cancel_url=url_for('paymongo_cancel', kind='cook_to_order', item_id=pr.id, _external=True),
+            metadata={'cook_request_id': str(pr.id), 'user_id': str(user.id)},
+        )
+        if pm_err:
+            db.session.rollback()
+            flash(pm_err, 'danger')
+            return redirect(url_for('cook_to_order'))
+        pr.paymongo_session_id = cs_id
+        db.session.commit()
+        return redirect(checkout_url)
+
+    if payment_method in ('gcash', 'maya', 'k2c'):
+        if not payment_reference or len(payment_reference) < 4:
+            flash(f'Please enter a valid {payment_method.upper()} reference number (at least 4 characters).', 'danger')
+            return redirect(url_for('cook_to_order'))
+        dup_order = Order.query.filter(
+            db.func.lower(Order.payment_reference) == payment_reference.lower(),
+            Order.status != 'cancelled',
+        ).first()
+        dup_tx = WalletTransaction.query.filter(
+            db.func.lower(WalletTransaction.reference_number) == payment_reference.lower(),
+            WalletTransaction.status != 'rejected',
+        ).first()
+        dup_custom = CookToOrderRequest.query.filter(
+            CookToOrderRequest.id != pr.id,
+            db.func.lower(CookToOrderRequest.payment_reference) == payment_reference.lower(),
+            CookToOrderRequest.status.notin_(['cancelled', 'declined']),
+        ).first()
+        if dup_order or dup_tx or dup_custom:
+            flash('This payment reference number has already been used. Please enter a new reference number.', 'danger')
+            return redirect(url_for('cook_to_order'))
+        pr.payment_method = payment_method
+        pr.payment_reference = payment_reference
+        pr.payment_status = 'paid'
+        notify_admins(
+            f'Cook-to-Order #{pr.id} Paid ({payment_method.upper()})',
+            f'{user.name} paid P{amount:.2f} via {payment_method.upper()} (Ref: {payment_reference}) for "{pr.dish_name}".',
+            url_for('admin_cook_to_order'),
+        )
+        db.session.commit()
+        flash(f'Cook-to-Order #{pr.id} payment confirmed (Ref: {payment_reference})!', 'success')
+        return redirect(url_for('cook_to_order'))
+
+    pr.payment_method = 'cash'
+    pr.payment_status = 'unpaid'
+    notify_admins(
+        f'Cook-to-Order #{pr.id} Confirmed (Cash)',
+        f'{user.name} confirmed Cash on Pickup/Delivery for Cook-to-Order #{pr.id} "{pr.dish_name}" (P{amount:.2f}).',
+        url_for('admin_cook_to_order'),
+    )
+    db.session.commit()
+    flash(f'Cook-to-Order #{pr.id} set to Cash on Pickup / Delivery.', 'info')
+    return redirect(url_for('cook_to_order'))
+
+
+@app.route('/cook-to-order/<int:req_id>/cancel', methods=['POST'])
+@login_required
+def cook_to_order_cancel(req_id):
+    user = current_user()
+    pr = CookToOrderRequest.query.filter_by(id=req_id, user_id=user.id).first()
+    if not pr:
+        flash('Cook-to-Order request not found.', 'danger')
+        return redirect(url_for('cook_to_order'))
+    if pr.status not in ('requested', 'quoted'):
+        flash('Only requested or quoted Cook-to-Order requests (before cooking) can be cancelled.', 'warning')
+        return redirect(url_for('cook_to_order'))
+    if pr.payment_method == 'wallet' and pr.payment_status == 'paid':
+        user.wallet_balance += float(pr.quoted_price or 0.0)
+        pr.payment_status = 'refunded'
+        flash(f'Cook-to-Order #{pr.id} cancelled and P{pr.quoted_price:.2f} refunded to your wallet.', 'success')
+    else:
+        flash(f'Cook-to-Order #{pr.id} cancelled.', 'info')
+    pr.status = 'cancelled'
+    notify_admins(
+        f'Cook-to-Order #{pr.id} Cancelled',
+        f'{user.name} cancelled Cook-to-Order Request #{pr.id} "{pr.dish_name}".',
+        url_for('admin_cook_to_order', tab='history'),
+    )
+    db.session.commit()
+    return redirect(url_for('cook_to_order'))
+
+
+# ---------------------------------------------------------------------------
 # WALLET
 # ---------------------------------------------------------------------------
 
@@ -1769,7 +2086,7 @@ def wallet():
         active_gw = get_active_gateway()
         if amount <= 0 or amount > 10000:
             flash('Please enter a valid amount between P1.00 and P10,000.00.', 'danger')
-        elif provider in ('GCash', 'Maya') and active_gw == 'xendit':
+        elif provider in ('GCash', 'Maya', 'konek2CARD (K2C)') and active_gw == 'xendit':
             tx = WalletTransaction(
                 user_id=user.id,
                 amount=amount,
@@ -1926,15 +2243,23 @@ def paymongo_success():
             flash(f'Order #{order.id} is paid and confirmed!', 'success')
             return redirect(url_for('orders'))
         cs_id = order.paymongo_session_id if order else ''
+    elif kind == 'cook_to_order' and item_id:
+        pr = CookToOrderRequest.query.filter_by(id=item_id, user_id=user.id).first()
+        if pr and pr.payment_status == 'paid':
+            flash(f'Cook-to-Order Request #{pr.id} is paid and confirmed!', 'success')
+            return redirect(url_for('cook_to_order'))
+        cs_id = pr.paymongo_session_id if pr else ''
 
     if not cs_id:
         flash('Payment session not found.', 'warning')
-        return redirect(url_for('wallet' if kind == 'wallet' else 'orders'))
+        fallback = 'wallet' if kind == 'wallet' else ('cook_to_order' if kind == 'cook_to_order' else 'orders')
+        return redirect(url_for(fallback))
 
     res, err = _paymongo_request('GET', f'/v1/checkout_sessions/{cs_id}')
     if err or not res or 'data' not in res:
         flash(err or 'Unable to verify PayMongo payment yet. Please refresh shortly.', 'warning')
-        return redirect(url_for('wallet' if kind == 'wallet' else 'orders'))
+        fallback = 'wallet' if kind == 'wallet' else ('cook_to_order' if kind == 'cook_to_order' else 'orders')
+        return redirect(url_for(fallback))
 
     paid, fulfilled_kind, obj = _fulfill_paymongo_session(res['data'])
     if paid and fulfilled_kind == 'wallet':
@@ -1943,9 +2268,13 @@ def paymongo_success():
     if paid and fulfilled_kind == 'order':
         flash(f'Order #{obj.id} paid via PayMongo {obj.payment_method.upper()}! Your meal is now queued.', 'success')
         return redirect(url_for('orders'))
+    if paid and fulfilled_kind == 'cook_to_order':
+        flash(f'Cook-to-Order Request #{obj.id} paid via PayMongo {obj.payment_method.upper()}! The kitchen will cook it shortly.', 'success')
+        return redirect(url_for('cook_to_order'))
 
     flash('Payment is still being processed by PayMongo. Please refresh in a moment.', 'info')
-    return redirect(url_for('wallet' if kind == 'wallet' else 'orders'))
+    fallback = 'wallet' if kind == 'wallet' else ('cook_to_order' if kind == 'cook_to_order' else 'orders')
+    return redirect(url_for(fallback))
 
 
 @app.route('/paymongo/cancel')
@@ -1969,6 +2298,9 @@ def paymongo_cancel():
     if kind == 'order' and item_id:
         flash('PayMongo payment was cancelled. Click "Pay via PayMongo" to retry or cancel the order.', 'warning')
         return redirect(url_for('orders'))
+    if kind == 'cook_to_order' and item_id:
+        flash('PayMongo payment was cancelled. You can retry paying from Cook-to-Order Requests.', 'warning')
+        return redirect(url_for('cook_to_order'))
 
     return redirect(url_for('menu'))
 
@@ -2021,15 +2353,23 @@ def xendit_success():
             flash(f'Order #{order.id} is paid and confirmed!', 'success')
             return redirect(url_for('orders'))
         inv_id = order.xendit_invoice_id if order else ''
+    elif kind == 'cook_to_order' and item_id:
+        pr = CookToOrderRequest.query.filter_by(id=item_id, user_id=user.id).first()
+        if pr and pr.payment_status == 'paid':
+            flash(f'Cook-to-Order Request #{pr.id} is paid and confirmed!', 'success')
+            return redirect(url_for('cook_to_order'))
+        inv_id = pr.xendit_invoice_id if pr else ''
 
     if not inv_id:
         flash('Xendit invoice not found.', 'warning')
-        return redirect(url_for('wallet' if kind == 'wallet' else 'orders'))
+        fallback = 'wallet' if kind == 'wallet' else ('cook_to_order' if kind == 'cook_to_order' else 'orders')
+        return redirect(url_for(fallback))
 
     res, err = _xendit_request('GET', f'/v2/invoices/{inv_id}')
     if err or not res or 'id' not in res:
         flash(err or 'Unable to verify Xendit payment yet. Please refresh shortly.', 'warning')
-        return redirect(url_for('wallet' if kind == 'wallet' else 'orders'))
+        fallback = 'wallet' if kind == 'wallet' else ('cook_to_order' if kind == 'cook_to_order' else 'orders')
+        return redirect(url_for(fallback))
 
     paid, fulfilled_kind, obj = _fulfill_xendit_invoice(res)
     if paid and fulfilled_kind == 'wallet':
@@ -2038,9 +2378,13 @@ def xendit_success():
     if paid and fulfilled_kind == 'order':
         flash(f'Order #{obj.id} paid via Xendit {obj.payment_method.upper()}! Your meal is now queued.', 'success')
         return redirect(url_for('orders'))
+    if paid and fulfilled_kind == 'cook_to_order':
+        flash(f'Cook-to-Order Request #{obj.id} paid via Xendit {obj.payment_method.upper()}! The kitchen will cook it shortly.', 'success')
+        return redirect(url_for('cook_to_order'))
 
     flash('Payment is still being processed by Xendit. Please refresh in a moment.', 'info')
-    return redirect(url_for('wallet' if kind == 'wallet' else 'orders'))
+    fallback = 'wallet' if kind == 'wallet' else ('cook_to_order' if kind == 'cook_to_order' else 'orders')
+    return redirect(url_for(fallback))
 
 
 @app.route('/xendit/cancel')
@@ -2064,6 +2408,9 @@ def xendit_cancel():
     if kind == 'order' and item_id:
         flash('Xendit payment was cancelled or failed. Click "Pay via Xendit" to retry or cancel the order.', 'warning')
         return redirect(url_for('orders'))
+    if kind == 'cook_to_order' and item_id:
+        flash('Xendit payment was cancelled or failed. You can retry paying from Cook-to-Order Requests.', 'warning')
+        return redirect(url_for('cook_to_order'))
 
     return redirect(url_for('menu'))
 
@@ -2555,6 +2902,180 @@ def admin_user_topup(user_id):
     return redirect(url_for('admin_users'))
 
 
+@app.route('/admin/cook-to-order')
+@login_required
+@admin_required
+def admin_cook_to_order():
+    tab = request.args.get('tab', 'active').strip().lower()
+    if tab not in ('active', 'history'):
+        tab = 'active'
+    active_statuses = ['requested', 'quoted', 'cooking', 'ready']
+    history_statuses = ['completed', 'declined', 'cancelled']
+    if tab == 'active':
+        query = CookToOrderRequest.query.filter(CookToOrderRequest.status.in_(active_statuses))
+    else:
+        query = CookToOrderRequest.query.filter(CookToOrderRequest.status.in_(history_statuses))
+    active_count = CookToOrderRequest.query.filter(CookToOrderRequest.status.in_(active_statuses)).count()
+    history_count = CookToOrderRequest.query.filter(CookToOrderRequest.status.in_(history_statuses)).count()
+    return render_template('admin_cook_to_order.html',
+                           requests_list=query.order_by(CookToOrderRequest.id.desc()).all(),
+                           active_tab=tab,
+                           active_count=active_count,
+                           history_count=history_count)
+
+
+@app.route('/admin/cook-to-order/quote/<int:req_id>', methods=['POST'])
+@login_required
+@admin_required
+def admin_cook_to_order_quote(req_id):
+    pr = CookToOrderRequest.query.get(req_id)
+    if not pr:
+        flash('Cook-to-Order request not found.', 'danger')
+        return redirect(url_for('admin_cook_to_order'))
+    if pr.status in ('declined', 'cancelled', 'completed'):
+        flash('Cannot quote a closed Cook-to-Order request.', 'warning')
+        return redirect(url_for('admin_cook_to_order'))
+    try:
+        quoted_price = round(float(request.form.get('quoted_price', 0)), 2)
+    except ValueError:
+        quoted_price = 0.0
+    if quoted_price <= 0:
+        flash('Please enter a valid price quote greater than P0.00.', 'danger')
+        return redirect(url_for('admin_cook_to_order'))
+    admin_note = request.form.get('admin_note', '').strip()[:255]
+    pr.quoted_price = quoted_price
+    if admin_note:
+        pr.admin_note = admin_note
+    if pr.status == 'requested':
+        pr.status = 'quoted'
+    add_notification(
+        pr.user_id,
+        f'Cook-to-Order Quote Ready: P{quoted_price:.2f}',
+        f'Kitchen quoted P{quoted_price:.2f} for "{pr.dish_name}" x{pr.servings}. Open Cook-to-Order to confirm & pay.',
+        url_for('cook_to_order'),
+    )
+    db.session.commit()
+    flash(f'Sent P{quoted_price:.2f} quote for Cook-to-Order #{pr.id}.', 'success')
+    return redirect(url_for('admin_cook_to_order'))
+
+
+@app.route('/admin/cook-to-order/status/<int:req_id>', methods=['POST'])
+@login_required
+@admin_required
+def admin_cook_to_order_status(req_id):
+    pr = CookToOrderRequest.query.get(req_id)
+    if not pr:
+        flash('Cook-to-Order request not found.', 'danger')
+        return redirect(url_for('admin_cook_to_order'))
+    new_status = request.form.get('status', '').strip().lower()
+    admin_note = request.form.get('admin_note', '').strip()[:255]
+    if admin_note:
+        pr.admin_note = admin_note
+    if new_status in ('requested', 'quoted', 'cooking', 'ready', 'completed', 'declined', 'cancelled'):
+        was_closed = pr.status in ('declined', 'cancelled')
+        pr.status = new_status
+        if new_status in ('declined', 'cancelled') and not was_closed:
+            if pr.payment_method == 'wallet' and pr.payment_status == 'paid':
+                pr.user.wallet_balance += float(pr.quoted_price or 0.0)
+                pr.payment_status = 'refunded'
+                add_notification(
+                    pr.user_id,
+                    f'Cook-to-Order #{pr.id} {new_status.capitalize()} (Refunded)',
+                    f'Your Cook-to-Order request "{pr.dish_name}" was {new_status} and P{pr.quoted_price:.2f} was refunded to your wallet.',
+                    url_for('cook_to_order', tab='history'),
+                )
+            else:
+                add_notification(
+                    pr.user_id,
+                    f'Cook-to-Order #{pr.id} {new_status.capitalize()}',
+                    f'Your Cook-to-Order request "{pr.dish_name}" was {new_status}. {pr.admin_note or ""}'.strip(),
+                    url_for('cook_to_order', tab='history'),
+                )
+        elif new_status == 'cooking':
+            add_notification(
+                pr.user_id,
+                f'Cook-to-Order #{pr.id} Now Cooking!',
+                f'The canteen kitchen is now cooking "{pr.dish_name}" x{pr.servings}.',
+                url_for('cook_to_order'),
+            )
+        elif new_status == 'ready':
+            add_notification(
+                pr.user_id,
+                f'Cook-to-Order #{pr.id} is Ready!',
+                f'Your freshly cooked "{pr.dish_name}" is ready for pickup / delivery!',
+                url_for('cook_to_order'),
+            )
+        elif new_status == 'completed':
+            if pr.payment_status != 'paid':
+                pr.payment_status = 'paid'
+            add_notification(
+                pr.user_id,
+                f'Cook-to-Order #{pr.id} Completed',
+                f'Cook-to-Order #{pr.id} "{pr.dish_name}" has been completed.',
+                url_for('cook_to_order', tab='history'),
+            )
+        db.session.commit()
+        flash(f'Cook-to-Order #{pr.id} marked as {new_status.upper()}.', 'success')
+    return redirect(request.referrer or url_for('admin_cook_to_order'))
+
+
+@app.route('/admin/cook-to-order/verify-payment/<int:req_id>', methods=['POST'])
+@login_required
+@admin_required
+def admin_cook_to_order_verify_payment(req_id):
+    pr = CookToOrderRequest.query.get(req_id)
+    if not pr:
+        flash('Cook-to-Order request not found.', 'danger')
+        return redirect(url_for('admin_cook_to_order'))
+    if pr.status in ('declined', 'cancelled'):
+        flash('Cannot verify payment for a closed Cook-to-Order request.', 'warning')
+        return redirect(url_for('admin_cook_to_order'))
+    pr.payment_status = 'paid'
+    add_notification(
+        pr.user_id,
+        f'Cook-to-Order #{pr.id} Payment Verified',
+        f'Payment of P{pr.quoted_price:.2f} for "{pr.dish_name}" was confirmed by Canteen Staff.',
+        url_for('cook_to_order'),
+    )
+    db.session.commit()
+    flash(f'Verified payment for Cook-to-Order #{pr.id}.', 'success')
+    return redirect(request.referrer or url_for('admin_cook_to_order'))
+
+
+@app.route('/admin/cook-to-order/proof/<int:req_id>', methods=['POST'])
+@login_required
+@admin_required
+def admin_cook_to_order_proof(req_id):
+    pr = CookToOrderRequest.query.get(req_id)
+    if not pr:
+        flash('Cook-to-Order request not found.', 'danger')
+        return redirect(url_for('admin_cook_to_order'))
+    if pr.status in ('declined', 'cancelled'):
+        flash('Cannot attach proof of delivery to a closed Cook-to-Order request.', 'warning')
+        return redirect(url_for('admin_cook_to_order'))
+    img_src = extract_uploaded_image(request)
+    if not img_src:
+        flash('Please upload a valid proof of delivery image (JPG, PNG, WEBP, GIF).', 'danger')
+        return redirect(request.referrer or url_for('admin_cook_to_order'))
+    note = request.form.get('proof_note', '').strip()[:255]
+    pr.proof_of_delivery = img_src
+    pr.proof_note = note
+    pr.delivered_at = datetime.utcnow().isoformat()
+    if pr.status in ('requested', 'quoted', 'cooking', 'ready'):
+        pr.status = 'completed'
+        if pr.payment_status != 'paid':
+            pr.payment_status = 'paid'
+    add_notification(
+        pr.user_id,
+        f'Cook-to-Order #{pr.id} Proof of Delivery Uploaded',
+        f'Custom meal "{pr.dish_name}" has been delivered{" (" + note + ")" if note else ""} with photo proof.',
+        url_for('cook_to_order', tab='history'),
+    )
+    db.session.commit()
+    flash(f'Proof of delivery saved for Cook-to-Order #{pr.id}.', 'success')
+    return redirect(request.referrer or url_for('admin_cook_to_order'))
+
+
 @app.route('/admin/qr')
 @login_required
 @admin_required
@@ -2619,6 +3140,7 @@ def admin_maintenance():
     elif action == 'clear_transactions':
         OrderItem.query.delete(synchronize_session=False)
         Order.query.delete(synchronize_session=False)
+        CookToOrderRequest.query.delete(synchronize_session=False)
         WalletTransaction.query.delete(synchronize_session=False)
         Notification.query.delete(synchronize_session=False)
         PasswordResetCode.query.delete(synchronize_session=False)
