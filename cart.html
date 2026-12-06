@@ -1,4 +1,4 @@
-﻿{% extends 'base.html' %}
+{% extends 'base.html' %}
 {% block title %}Checkout &amp; Order Review - CMDI Canteen Portal{% endblock %}
 
 {% block content %}
@@ -181,6 +181,16 @@
               <span class="badge bg-info-subtle text-info">{% if gateway_enabled %}{{ gateway_label }} Auto{% else %}QR + Ref #{% endif %}</span>
             </div>
 
+            <div class="form-check p-3 border rounded-3 mb-2 d-flex align-items-center justify-content-between">
+              <div>
+                <input class="form-check-input" type="radio" name="payment_method" id="payK2c" value="k2c" onchange="togglePaymentMethod()">
+                <label class="form-check-label ms-2 fw-semibold" for="payK2c">
+                  konek2CARD (K2C)
+                </label>
+              </div>
+              <span class="badge bg-success-subtle text-success">K2C + Ref #</span>
+            </div>
+
             <div class="form-check p-3 border rounded-3 d-flex align-items-center justify-content-between">
               <div>
                 <input class="form-check-input" type="radio" name="payment_method" id="payCash" value="cash" onchange="togglePaymentMethod()">
@@ -191,6 +201,7 @@
 
             {% set gcash_ps = payment_settings.get('gcash') %}
             {% set maya_ps = payment_settings.get('maya') %}
+            {% set k2c_ps = payment_settings.get('k2c') %}
             <div id="ewalletPayBox" class="mt-3 p-3 border rounded-3 bg-light d-none">
               {% if gateway_enabled %}
                 <div id="checkoutQrGcash" class="text-center d-none">
@@ -209,7 +220,6 @@
                     Click <strong>Confirm &amp; Place Order</strong> below to proceed to {{ gateway_label }} Checkout and authorize your <strong>₱{{ '%.2f'|format(total) }}</strong> Maya payment.
                   </div>
                 </div>
-                <input type="hidden" name="payment_reference" id="paymentRefInput" value="">
               {% else %}
                 <div id="checkoutQrGcash" class="text-center mb-3 d-none">
                   <div class="fw-bold small mb-2" style="color:var(--cmdi-blue);">Scan Canteen GCash QR (Total: ₱{{ '%.2f'|format(total) }})</div>
@@ -246,16 +256,32 @@
                     <div class="small text-muted">Canteen Maya number not set yet. Ask the counter or check after ordering.</div>
                   {% endif %}
                 </div>
-
-                <div>
-                  <label for="paymentRefInput" class="form-label small fw-bold">
-                    Payment Reference Number <span class="text-muted fw-normal">(Optional now — marks Paid immediately)</span>
-                  </label>
-                  <input type="text" name="payment_reference" id="paymentRefInput" class="form-control"
-                         placeholder="e.g. 1002345678912" maxlength="50">
-                  <div class="form-text small">Already paid? Enter your Reference # now to mark your order Paid automatically. Or leave blank and click <strong>Confirm &amp; Place Order</strong> to open the QR payment page.</div>
-                </div>
               {% endif %}
+
+              <div id="checkoutQrK2c" class="text-center mb-3 d-none">
+                <div class="fw-bold small mb-2 text-success">Pay via konek2CARD (K2C) &mdash; Total: ₱{{ '%.2f'|format(total) }}</div>
+                {% if k2c_ps and is_image_src(k2c_ps.qr_image) %}
+                  <img src="{{ k2c_ps.qr_image }}" alt="Canteen K2C QR" class="rounded-3 border bg-white mb-2" style="max-width:190px;max-height:190px;object-fit:contain;">
+                {% endif %}
+                <div class="small fw-semibold">{{ k2c_ps.account_name if k2c_ps else 'CMDI Canteen (konek2CARD)' }}</div>
+                {% if k2c_ps and k2c_ps.account_number %}
+                  <div class="d-inline-flex align-items-center gap-2 mt-1">
+                    <span class="font-monospace fw-bold text-success" id="k2cNumText">{{ k2c_ps.account_number }}</span>
+                    <button type="button" class="btn btn-xs btn-outline-success py-0 px-2" style="font-size:0.72rem;" onclick="copyText('k2cNumText', this)">Copy</button>
+                  </div>
+                {% elif not (k2c_ps and is_image_src(k2c_ps.qr_image)) %}
+                  <div class="small text-muted">Transfer using your konek2CARD (K2C) app, then enter your K2C Reference # below.</div>
+                {% endif %}
+              </div>
+
+              <div id="manualRefBox" class="mt-2 {% if gateway_enabled %}d-none{% endif %}">
+                <label for="paymentRefInput" class="form-label small fw-bold">
+                  Payment Reference Number <span class="text-muted fw-normal">(Optional now &mdash; marks Paid immediately)</span>
+                </label>
+                <input type="text" name="payment_reference" id="paymentRefInput" class="form-control"
+                       placeholder="e.g. 1002345678912 or K2C-REF123" maxlength="50">
+                <div class="form-text small">Already paid? Enter your Reference # now to mark your order Paid automatically, or leave blank to submit it after placing the order.</div>
+              </div>
             </div>
           </div>
 
@@ -315,22 +341,32 @@ function toggleOrderType() {
   }
 }
 
+const CHECKOUT_GATEWAY_ENABLED = {{ 'true' if gateway_enabled else 'false' }};
 function togglePaymentMethod() {
   const isGcash = document.getElementById('payGcash').checked;
   const isMaya = document.getElementById('payMaya').checked;
+  const isK2c = document.getElementById('payK2c').checked;
   const box = document.getElementById('ewalletPayBox');
   const gcashQr = document.getElementById('checkoutQrGcash');
   const mayaQr = document.getElementById('checkoutQrMaya');
+  const k2cQr = document.getElementById('checkoutQrK2c');
+  const manualRefBox = document.getElementById('manualRefBox');
   const refInput = document.getElementById('paymentRefInput');
 
-  if (isGcash || isMaya) {
+  if (isGcash || isMaya || isK2c) {
     box.classList.remove('d-none');
     gcashQr.classList.toggle('d-none', !isGcash);
     mayaQr.classList.toggle('d-none', !isMaya);
+    k2cQr.classList.toggle('d-none', !isK2c);
+    if (manualRefBox) {
+      const showRef = isK2c || !CHECKOUT_GATEWAY_ENABLED;
+      manualRefBox.classList.toggle('d-none', !showRef);
+      if (!showRef && refInput) refInput.value = '';
+    }
   } else {
     box.classList.add('d-none');
   }
-  refInput.required = false;
+  if (refInput) refInput.required = false;
 }
 
 function setPickupTime(val) {
