@@ -1,0 +1,77 @@
+{% extends 'base.html' %}
+{% block title %}Create Account - CMDI Canteen Portal{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center align-items-center" style="min-height: 75vh;">
+  <div class="col-md-6 col-lg-5">
+    <div class="card shadow-lg border-0 overflow-hidden">
+      <div style="height: 6px; background: linear-gradient(90deg, var(--cmdi-blue), var(--cmdi-orange));"></div>
+
+      <div class="card-body p-4 p-md-5">
+        <div class="text-center mb-4">
+          <img src="{{ url_for('serve_logo') }}" alt="CARD-MRI Development Institute Logo"
+               class="rounded-circle bg-white p-1 mb-3 shadow-sm border"
+               style="width:76px;height:76px;object-fit:contain;">
+          <h4 class="fw-800 mb-0" style="color:var(--cmdi-blue);">Create Account</h4>
+          <p class="text-muted small mb-1">Join the CMDI Canteen Portal</p>
+          <span class="badge" style="background:var(--cmdi-orange);font-size:0.72rem;">Student &amp; Staff Registration</span>
+        </div>
+
+        <form method="POST" action="{{ url_for('register') }}">
+          <div class="mb-3">
+            <label for="school_id" class="form-label fw-600 small" style="color:var(--cmdi-blue);">
+              School ID Number <span class="text-danger">*</span>
+            </label>
+            <input type="text" class="form-control font-monospace" id="school_id" name="school_id"
+                   placeholder="e.g. 2026-00123" required autofocus maxlength="60">
+          </div>
+
+          <div class="mb-3">
+            <label for="name" class="form-label fw-600 small" style="color:var(--cmdi-blue);">
+              Full Name <span class="text-danger">*</span>
+            </label>
+            <input type="text" class="form-control" id="name" name="name"
+                   placeholder="Enter your full name" required>
+          </div>
+
+          <div class="mb-3">
+            <label for="email" class="form-label fw-600 small" style="color:var(--cmdi-blue);">
+              Email Address <span class="text-danger">*</span>
+            </label>
+            <input type="email" class="form-control" id="email" name="email"
+                   placeholder="Enter your email" required>
+          </div>
+
+          <div class="mb-3">
+            <label for="phone" class="form-label fw-600 small" style="color:var(--cmdi-blue);">
+              Phone Number <span class="text-muted fw-400">(optional)</span>
+            </label>
+            <input type="text" class="form-control" id="phone" name="phone"
+                   placeholder="e.g. 09XX-XXX-XXXX">
+          </div>
+
+          <div class="mb-4">
+            <label for="password" class="form-label fw-600 small" style="color:var(--cmdi-blue);">
+              Password <span class="text-danger">*</span>
+            </label>
+            <input type="password" class="form-control" id="password" name="password"
+                   placeholder="Create a password (min. 6 chars)" minlength="6" required>
+          </div>
+
+          <button type="submit" class="btn btn-lg w-100 fw-700 py-2 mb-3"
+                  style="background:linear-gradient(135deg,var(--cmdi-orange),#F4A261);color:#fff;border-radius:10px;border:none;box-shadow:0 4px 12px rgba(232,119,34,0.3);">
+            Create My Account
+          </button>
+        </form>
+
+        <div class="text-center">
+          <span class="text-muted small">Already have an account? </span>
+          <a href="{{ url_for('login') }}" class="fw-700 small text-decoration-none" style="color:var(--cmdi-blue);">Sign In</a>
+        </div>
+      </div>
+
+      <div style="height: 4px; background: linear-gradient(90deg, var(--cmdi-orange), var(--cmdi-blue));"></div>
+    </div>
+  </div>
+</div>
+{% endblock %}

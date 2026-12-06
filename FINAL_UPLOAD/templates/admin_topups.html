@@ -1,0 +1,246 @@
+{% extends 'base.html' %}
+{% block title %}Wallet Top-Up Approvals &amp; QR Settings - CMDI Canteen Portal Admin{% endblock %}
+
+{% block content %}
+<div class="row align-items-center mb-4">
+  <div class="col-md-7">
+    <h2 class="fw-bold mb-1">Wallet Top-Up Approvals</h2>
+    <p class="text-muted mb-0">Verify payment requests, approve or reject Cash top-ups, and review Top-Up History.</p>
+  </div>
+  <div class="col-md-5 text-md-end mt-2 mt-md-0">
+    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-3 py-2">
+      Pending Requests: {{ pending_count }}
+    </span>
+  </div>
+</div>
+
+<!-- Gateway Status & Manual QR Fallback Settings -->
+<div class="card shadow-sm border-0 mb-4">
+  <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <h5 class="mb-0 fw-bold">GCash &amp; Maya Payment Gateway</h5>
+    {% if gateway_enabled %}
+      <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2">
+        {{ gateway_label }} Connected ({{ 'Test Mode' if gateway_mode == 'test' else 'Live Mode' }})
+      </span>
+    {% else %}
+      <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-3 py-2">
+        Payment Gateway Key Not Set &mdash; Using Manual QR Fallback
+      </span>
+    {% endif %}
+  </div>
+  <div class="card-body p-4">
+    {% if not gateway_enabled %}
+      <div class="alert alert-info small mb-4">
+        To enable automatic <strong>Xendit</strong> (or PayMongo) Checkout for GCash &amp; Maya, add <code>XENDIT_SECRET_KEY</code> to your Render Environment Variables. Until then, the manual Canteen QR settings below are shown to students.
+      </div>
+    {% endif %}
+    <div class="row g-4">
+      {% for prov_key, prov_label, prov_color in [('gcash', 'GCash', 'primary'), ('maya', 'Maya', 'info')] %}
+        {% set ps = payment_settings.get(prov_key) %}
+        <div class="col-md-6">
+          <div class="border rounded-4 p-3 h-100 bg-light">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+              <span class="badge bg-{{ prov_color }} px-3 py-2 fw-bold">{{ prov_label }} Receiving Account</span>
+              {% if ps and is_image_src(ps.qr_image) %}
+                <span class="badge bg-success-subtle text-success">QR Active</span>
+              {% else %}
+                <span class="badge bg-secondary-subtle text-secondary">No QR Uploaded</span>
+              {% endif %}
+            </div>
+
+            <form method="POST" action="{{ url_for('admin_payment_settings') }}" enctype="multipart/form-data" class="qr-settings-form">
+              <input type="hidden" name="provider" value="{{ prov_key }}">
+              <input type="hidden" name="image_data" id="qrData_{{ prov_key }}">
+
+              <div class="d-flex gap-3 align-items-start mb-3">
+                <div class="text-center flex-shrink-0">
+                  {% if ps and is_image_src(ps.qr_image) %}
+                    <img id="qrPrev_{{ prov_key }}" src="{{ ps.qr_image }}" alt="{{ prov_label }} QR" class="rounded-3 border bg-white" style="width:96px;height:96px;object-fit:contain;">
+                  {% else %}
+                    <img id="qrPrev_{{ prov_key }}" src="" alt="{{ prov_label }} QR" class="d-none rounded-3 border bg-white" style="width:96px;height:96px;object-fit:contain;">
+                    <div id="qrEmpty_{{ prov_key }}" class="rounded-3 border bg-white d-flex align-items-center justify-content-center text-muted small" style="width:96px;height:96px;">
+                      No QR
+                    </div>
+                  {% endif %}
+                </div>
+                <div class="flex-grow-1">
+                  <div class="mb-2">
+                    <label class="form-label small fw-semibold mb-1">Account Name</label>
+                    <input type="text" name="account_name" class="form-control form-control-sm" value="{{ ps.account_name if ps else 'CMDI Canteen' }}" required>
+                  </div>
+                  <div>
+                    <label class="form-label small fw-semibold mb-1">{{ prov_label }} Number</label>
+                    <input type="text" name="account_number" class="form-control form-control-sm" value="{{ ps.account_number if ps else '' }}" placeholder="e.g. 0917-123-4567">
+                  </div>
+                </div>
+              </div>
+
+              <div class="mb-2">
+                <label class="form-label small fw-semibold mb-1">Upload {{ prov_label }} QR Code Image</label>
+                <input type="file" name="image_file" accept="image/*" class="form-control form-control-sm qr-file-input" data-prov="{{ prov_key }}">
+              </div>
+
+              <div class="d-flex justify-content-between align-items-center mt-3">
+                {% if ps and is_image_src(ps.qr_image) %}
+                  <button type="submit" name="clear_qr" value="1" class="btn btn-sm btn-outline-danger">Remove QR</button>
+                {% else %}
+                  <span></span>
+                {% endif %}
+                <button type="submit" class="btn btn-sm btn-success fw-semibold px-3">
+                  Save {{ prov_label }} Settings
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<!-- Tabs: Pending vs Top-Up History -->
+<div class="card shadow-sm border-0 mb-4">
+  <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <a href="{{ url_for('admin_topups', tab='pending') }}"
+         class="btn btn-sm fw-semibold {% if active_tab == 'pending' %}btn-success{% else %}btn-outline-secondary border-0{% endif %}">
+        Pending Top-Ups
+        <span class="badge {% if active_tab == 'pending' %}bg-light text-success{% else %}bg-warning text-dark{% endif %} ms-1">{{ pending_count }}</span>
+      </a>
+      <a href="{{ url_for('admin_topups', tab='history') }}"
+         class="btn btn-sm fw-semibold {% if active_tab == 'history' %}btn-primary{% else %}btn-outline-secondary border-0{% endif %}">
+        Top-Up History
+        <span class="badge {% if active_tab == 'history' %}bg-light text-primary{% else %}bg-secondary-subtle text-secondary{% endif %} ms-1">{{ history_count }}</span>
+      </a>
+    </div>
+
+    {% if active_tab == 'history' %}
+      <div class="d-flex align-items-center gap-1">
+        <span class="small fw-bold text-muted me-1">Filter:</span>
+        {% for s, lbl in [('all', 'All History'), ('approved', 'Approved'), ('rejected', 'Rejected')] %}
+          <a href="{{ url_for('admin_topups', tab='history', status=s) }}"
+             class="btn btn-sm {% if active_status == s %}btn-dark{% else %}btn-outline-secondary border-0{% endif %}">
+            {{ lbl }}
+          </a>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Top-Up Requests Table -->
+<div class="card shadow-sm border-0">
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead class="table-light">
+          <tr>
+            <th class="ps-3">#</th>
+            <th>Student</th>
+            <th>Method</th>
+            <th>Reference Number</th>
+            <th>Amount</th>
+            <th>Requested At</th>
+            <th>Status</th>
+            <th class="pe-3 text-end">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for tx in transactions %}
+            <tr>
+              <td class="ps-3 fw-bold text-muted">#{{ tx.id }}</td>
+              <td>
+                <div class="fw-semibold">{{ tx.user.name }}</div>
+                <small class="text-muted">{{ tx.user.email }}</small>
+              </td>
+              <td>
+                <span class="badge bg-primary-subtle text-primary border border-primary-subtle">{{ tx.provider }}</span>
+              </td>
+              <td class="font-monospace fw-semibold">
+                {% if tx.reference_number.startswith('CASH-') %}
+                  <span class="text-muted fw-normal fst-italic">No Ref (Cash)</span>
+                {% elif tx.reference_number.startswith('PM-PENDING-') %}
+                  <span class="text-muted fw-normal fst-italic">Awaiting {{ gateway_label if gateway_enabled else 'Gateway' }}</span>
+                {% else %}
+                  {{ tx.reference_number }}
+                {% endif %}
+              </td>
+              <td class="fw-bold text-success fs-6">₱{{ '%.2f'|format(tx.amount) }}</td>
+              <td class="small text-muted">{{ tx.created_at[:16].replace('T', ' ') }}</td>
+              <td>
+                {% if tx.status == 'approved' %}
+                  <span class="badge bg-success-subtle text-success border border-success-subtle">Approved</span>
+                {% elif tx.status == 'rejected' %}
+                  <span class="badge bg-danger-subtle text-danger border border-danger-subtle">Rejected</span>
+                {% else %}
+                  <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Pending</span>
+                {% endif %}
+              </td>
+              <td class="pe-3 text-end">
+                {% if tx.status == 'pending' %}
+                  <div class="d-inline-flex gap-2">
+                    <form method="POST" action="{{ url_for('admin_topup_approve', tx_id=tx.id) }}">
+                      <button type="submit" class="btn btn-sm btn-success">Approve</button>
+                    </form>
+                    <form method="POST" action="{{ url_for('admin_topup_reject', tx_id=tx.id) }}" onsubmit="return confirm('Reject this top-up request?');">
+                      <button type="submit" class="btn btn-sm btn-outline-danger">Reject</button>
+                    </form>
+                  </div>
+                {% else %}
+                  <span class="small text-muted">Processed</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% else %}
+            <tr>
+              <td colspan="8" class="text-center py-5 text-muted">
+                {% if active_tab == 'pending' %}
+                  No pending top-up requests right now. Approved and rejected requests are in <a href="{{ url_for('admin_topups', tab='history') }}">Top-Up History</a>.
+                {% else %}
+                  No processed top-up history records match this filter.
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.querySelectorAll('.qr-file-input').forEach(function(input) {
+  input.addEventListener('change', function(e) {
+    const file = e.target.files[0];
+    const prov = input.getAttribute('data-prov');
+    if (!file || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = function(ev) {
+      const img = new Image();
+      img.onload = function() {
+        const maxDim = 640;
+        let w = img.width, h = img.height;
+        if (w > maxDim || h > maxDim) {
+          if (w >= h) { h = Math.round(h * (maxDim / w)); w = maxDim; }
+          else { w = Math.round(w * (maxDim / h)); h = maxDim; }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL('image/png');
+        document.getElementById('qrData_' + prov).value = dataUrl;
+        const prev = document.getElementById('qrPrev_' + prov);
+        prev.src = dataUrl;
+        prev.classList.remove('d-none');
+        const emptyBox = document.getElementById('qrEmpty_' + prov);
+        if (emptyBox) emptyBox.classList.add('d-none');
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+});
+</script>
+{% endblock %}

@@ -1,0 +1,52 @@
+{% extends 'base.html' %}
+{% block title %}Sign In - CMDI Canteen Portal{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center align-items-center" style="min-height: 75vh;">
+  <div class="col-md-5 col-lg-4">
+    <div class="card shadow-lg border-0 overflow-hidden">
+      <div style="height: 6px; background: linear-gradient(90deg, var(--cmdi-blue), var(--cmdi-orange));"></div>
+
+      <div class="card-body p-4 p-md-5">
+        <div class="text-center mb-4">
+          <img src="{{ url_for('serve_logo') }}" alt="CARD-MRI Development Institute Logo"
+               class="rounded-circle bg-white p-1 mb-3 shadow-sm border"
+               style="width:88px;height:88px;object-fit:contain;">
+          <h4 class="fw-800 mb-0" style="color:var(--cmdi-blue);">CMDI Canteen Portal</h4>
+          <p class="text-muted small mb-1">CARD-MRI Development Institute, Inc.</p>
+          <span class="badge" style="background:var(--cmdi-orange);font-size:0.72rem;">Official Online Ordering System</span>
+        </div>
+
+        <form method="POST" action="{{ url_for('login') }}">
+          <div class="mb-3">
+            <label for="email" class="form-label fw-600 small" style="color:var(--cmdi-blue);">Email Address</label>
+            <input type="email" class="form-control" id="email" name="email"
+                   placeholder="Enter your email" required autofocus>
+          </div>
+
+          <div class="mb-4">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <label for="password" class="form-label fw-600 small mb-0" style="color:var(--cmdi-blue);">Password</label>
+              <a href="{{ url_for('forgot_password') }}" class="small fw-600 text-decoration-none" style="color:var(--cmdi-orange);">Forgot Password?</a>
+            </div>
+            <input type="password" class="form-control" id="password" name="password"
+                   placeholder="Enter your password" required>
+          </div>
+
+          <button type="submit" class="btn btn-lg w-100 fw-700 py-2 mb-3"
+                  style="background:linear-gradient(135deg,var(--cmdi-blue),var(--cmdi-blue-mid));color:#fff;border-radius:10px;border:none;box-shadow:0 4px 12px rgba(0,48,135,0.3);">
+            Sign In to Portal
+          </button>
+        </form>
+
+        <div class="text-center">
+          <span class="text-muted small">New student or staff? </span>
+          <a href="{{ url_for('register') }}" class="fw-700 small text-decoration-none" style="color:var(--cmdi-orange);">Create an Account</a>
+        </div>
+      </div>
+
+      <div style="height: 4px; background: linear-gradient(90deg, var(--cmdi-orange), var(--cmdi-blue));"></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
