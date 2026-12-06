@@ -4,15 +4,15 @@
 {% block content %}
 <div class="row align-items-center mb-4">
   <div class="col-md-8">
-    <h2 class="fw-bold mb-1">🛠️ Manage Food Menu</h2>
-    <p class="text-muted mb-0">Add new canteen dishes, upload dish images, adjust prices, and set availability.</p>
+    <h2 class="fw-bold mb-1">Manage Food Menu</h2>
+    <p class="text-muted mb-0">Add canteen dishes, upload dish photos, update inventory stock, and toggle Ready Now vs Still Cooking.</p>
   </div>
 </div>
 
 <!-- Add New Dish Form Card -->
 <div class="card shadow-sm border-0 mb-4">
   <div class="card-header bg-success text-white py-3">
-    <h5 class="mb-0 fw-bold"><i class="bi bi-plus-circle me-2"></i>Add New Dish to Menu</h5>
+    <h5 class="mb-0 fw-bold">Add New Dish to Menu</h5>
   </div>
   <div class="card-body p-4">
     <form method="POST" action="{{ url_for('admin_menu_add') }}" enctype="multipart/form-data">
@@ -55,8 +55,8 @@
         <div class="col-md-3">
           <label class="form-label fw-semibold">Kitchen Status</label>
           <select name="prep_status" class="form-select">
-            <option value="ready" selected>⚡ Ready Now (Express)</option>
-            <option value="cooking">🔥 Still Cooking</option>
+            <option value="ready" selected>Ready Now (Express)</option>
+            <option value="cooking">Still Cooking</option>
           </select>
         </div>
 
@@ -77,9 +77,7 @@
         </div>
 
         <div class="col-12 text-end">
-          <button type="submit" class="btn btn-success px-4 py-2 fw-semibold">
-            <i class="bi bi-check2 me-1"></i> Add Dish to Menu
-          </button>
+          <button type="submit" class="btn btn-success px-4 py-2 fw-semibold">Add Dish to Menu</button>
         </div>
       </div>
     </form>
@@ -89,11 +87,9 @@
 <!-- Current Menu Table -->
 <div class="card shadow-sm border-0">
   <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
-    <h5 class="mb-0 fw-bold"><i class="bi bi-list-stars text-success me-2"></i>All Menu Items ({{ items|length }})</h5>
-    <div class="input-group input-group-sm" style="max-width: 280px;">
-      <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
-      <input type="text" id="adminMenuSearch" class="form-control" placeholder="Quick search dish or category..." oninput="filterMenuTable()">
-    </div>
+    <h5 class="mb-0 fw-bold">All Menu Items ({{ items|length }})</h5>
+    <input type="text" id="adminMenuSearch" class="form-control form-control-sm" style="max-width: 260px;"
+           placeholder="Search dish or category..." oninput="filterMenuTable()">
   </div>
   <div class="card-body p-0">
     <div class="table-responsive">
@@ -114,13 +110,9 @@
           {% for item in items %}
             <tr class="admin-menu-row" data-search="{{ (item.name ~ ' ' ~ item.category)|lower }}">
               <td class="ps-3 text-center">
-                {% if is_image_src(item.image_url) %}
-                  <img src="{{ item.image_url }}" alt="{{ item.name }}" style="width:56px;height:56px;object-fit:cover;border-radius:10px;border:1px solid #e2e8f0;">
-                {% else %}
-                  <div class="d-inline-flex align-items-center justify-content-center bg-light rounded-3 border fs-4" style="width:56px;height:56px;">
-                    {{ item.image_url if item.image_url else '🍽️' }}
-                  </div>
-                {% endif %}
+                <img src="{{ item.image_url if is_image_src(item.image_url) else '/dish-photo/adobo.jpg' }}"
+                     alt="{{ item.name }}"
+                     style="width:60px;height:52px;object-fit:cover;border-radius:10px;border:1px solid #e2e8f0;">
               </td>
               <td>
                 <div class="fw-bold">{{ item.name }}</div>
@@ -135,7 +127,7 @@
                   <input type="number" min="0" name="stock" value="{{ item.stock }}"
                          class="form-control form-control-sm text-center {% if item.stock <= 0 %}border-danger text-danger fw-bold{% elif item.stock <= 5 %}border-warning text-warning-emphasis fw-bold{% endif %}"
                          style="width: 68px;">
-                  <button type="submit" class="btn btn-sm btn-outline-primary" title="Save stock">Save</button>
+                  <button type="submit" class="btn btn-sm btn-outline-primary">Save</button>
                 </form>
                 {% if item.stock <= 0 %}
                   <small class="text-danger fw-semibold">Out of Stock</small>
@@ -152,9 +144,9 @@
                           style="font-size:0.75rem;"
                           title="Click to switch between Ready Now and Still Cooking">
                     {% if is_ready_now %}
-                      ⚡ Ready Now
+                      Ready Now
                     {% else %}
-                      🔥 Cooking ({{ item.prep_time or '15 mins' }})
+                      Cooking ({{ item.prep_time or '15 mins' }})
                     {% endif %}
                   </button>
                 </form>
@@ -169,9 +161,8 @@
               <td class="pe-3 text-end">
                 <div class="d-inline-flex gap-2 align-items-center">
                   <button type="button" class="btn btn-sm btn-outline-primary"
-                          onclick="openEditImageModal({{ item.id }}, {{ item.name|tojson }})"
-                          title="Upload or change dish image">
-                    <i class="bi bi-image me-1"></i>Image
+                          onclick="openEditImageModal({{ item.id }}, {{ item.name|tojson }})">
+                    Photo
                   </button>
                   <form method="POST" action="{{ url_for('admin_menu_toggle', item_id=item.id) }}" class="d-inline-flex gap-1">
                     <button type="submit" name="status" value="available"
@@ -186,16 +177,14 @@
                     </button>
                   </form>
                   <form method="POST" action="{{ url_for('admin_menu_delete', item_id=item.id) }}" onsubmit="return confirm('Delete this menu item completely?');">
-                    <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete item">
-                      <i class="bi bi-trash3"></i>
-                    </button>
+                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
                   </form>
                 </div>
               </td>
             </tr>
           {% else %}
             <tr>
-              <td colspan="8" class="text-center py-5 text-muted">No items in the menu. Add one above!</td>
+              <td colspan="8" class="text-center py-5 text-muted">No items in the menu. Add one above.</td>
             </tr>
           {% endfor %}
         </tbody>
@@ -209,7 +198,7 @@
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content border-0 shadow-lg" style="border-radius:16px;">
       <div class="modal-header text-white" style="background:linear-gradient(135deg,var(--cmdi-blue),var(--cmdi-blue-mid));border-radius:16px 16px 0 0;">
-        <h5 class="modal-title fw-bold"><i class="bi bi-image me-2"></i>Update Dish Image</h5>
+        <h5 class="modal-title fw-bold">Update Dish Photo</h5>
         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
       </div>
       <form id="editImageForm" method="POST" enctype="multipart/form-data">
@@ -230,7 +219,7 @@
         </div>
         <div class="modal-footer border-0 pt-0">
           <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
-          <button type="submit" class="btn btn-success fw-semibold px-4">Save Image</button>
+          <button type="submit" class="btn btn-success fw-semibold px-4">Save Photo</button>
         </div>
       </form>
     </div>
