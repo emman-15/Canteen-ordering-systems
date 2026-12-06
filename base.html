@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}CMDI Canteen Portal{% endblock %}</title>
+  <link rel="icon" type="image/png" href="{{ url_for('serve_logo') }}">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link href="{{ url_for('static', filename='style.css') }}" rel="stylesheet">
 </head>
@@ -15,10 +15,12 @@
   <nav class="navbar navbar-expand-lg navbar-dark sticky-top">
     <div class="container">
       <a class="navbar-brand d-flex align-items-center gap-2" href="{{ url_for('index') }}">
-        <span class="fs-5">🏫</span>
+        <img src="{{ url_for('serve_logo') }}" alt="CMDI Logo"
+             class="rounded-circle bg-white p-1 flex-shrink-0"
+             style="width:38px;height:38px;object-fit:contain;">
         <div>
           <span class="fw-800">CMDI</span><span class="brand-dot fw-800"> Canteen</span>
-          <div style="font-size:0.65rem; opacity:0.75; letter-spacing:0.5px; font-weight:500;">CARD-MRI Development Institute</div>
+          <div style="font-size:0.65rem; opacity:0.8; letter-spacing:0.4px; font-weight:500;">CARD-MRI Development Institute</div>
         </div>
       </a>
 
@@ -30,47 +32,56 @@
         <ul class="navbar-nav me-auto mb-2 mb-lg-0">
           {% if current_user %}
             {% if current_user.role == 'admin' %}
-              <li class="nav-item"><a class="nav-link" href="{{ url_for('admin_dashboard') }}"><i class="bi bi-speedometer2 me-1"></i>Dashboard</a></li>
-              <li class="nav-item"><a class="nav-link" href="{{ url_for('admin_orders') }}"><i class="bi bi-box-seam me-1"></i>Orders</a></li>
+              <li class="nav-item"><a class="nav-link" href="{{ url_for('admin_dashboard') }}">Dashboard</a></li>
+              <li class="nav-item"><a class="nav-link" href="{{ url_for('admin_orders') }}">Orders</a></li>
               <li class="nav-item">
                 <a class="nav-link position-relative" href="{{ url_for('admin_topups') }}">
-                  <i class="bi bi-wallet2 me-1"></i>Top-Ups
+                  Top-Ups
                   {% if pending_topups_count %}
                     <span class="badge rounded-pill ms-1" style="background:var(--cmdi-orange); font-size:0.7rem;">{{ pending_topups_count }}</span>
                   {% endif %}
                 </a>
               </li>
-              <li class="nav-item"><a class="nav-link" href="{{ url_for('admin_menu') }}"><i class="bi bi-card-list me-1"></i>Menu Items</a></li>
-              <li class="nav-item"><a class="nav-link" href="{{ url_for('admin_users') }}"><i class="bi bi-people me-1"></i>Students</a></li>
-              <li class="nav-item"><a class="nav-link" href="{{ url_for('admin_qr') }}"><i class="bi bi-qr-code me-1"></i>QR Poster</a></li>
+              <li class="nav-item"><a class="nav-link" href="{{ url_for('admin_menu') }}">Menu Items</a></li>
+              <li class="nav-item"><a class="nav-link" href="{{ url_for('admin_users') }}">Students</a></li>
+              <li class="nav-item"><a class="nav-link" href="{{ url_for('admin_qr') }}">QR Poster</a></li>
             {% else %}
-              <li class="nav-item"><a class="nav-link" href="{{ url_for('menu') }}"><i class="bi bi-book me-1"></i>Food Menu</a></li>
-              <li class="nav-item"><a class="nav-link" href="{{ url_for('orders') }}"><i class="bi bi-receipt me-1"></i>My Orders</a></li>
+              <li class="nav-item"><a class="nav-link" href="{{ url_for('menu') }}">Food Menu</a></li>
+              <li class="nav-item">
+                <a class="nav-link" href="{{ url_for('cart') }}">
+                  Cart
+                  {% if cart_count %}
+                    <span class="badge ms-1" style="background:var(--cmdi-orange); font-size:0.75rem;">{{ cart_count }}</span>
+                  {% endif %}
+                </a>
+              </li>
+              <li class="nav-item"><a class="nav-link" href="{{ url_for('orders') }}">My Orders</a></li>
               <li class="nav-item">
                 <a class="nav-link" href="{{ url_for('wallet') }}">
-                  <i class="bi bi-wallet2 me-1"></i>Wallet
+                  Wallet
                   <span class="badge ms-1" style="background:var(--cmdi-orange); font-size:0.75rem;">₱{{ '%.2f'|format(current_user.wallet_balance) }}</span>
                 </a>
               </li>
+              <li class="nav-item"><a class="nav-link" href="{{ url_for('profile') }}">Profile</a></li>
             {% endif %}
           {% endif %}
         </ul>
 
-        <ul class="navbar-nav align-items-lg-center">
+        <ul class="navbar-nav align-items-lg-center gap-lg-2">
           {% if current_user %}
-            <!-- Notifications Bell Dropdown -->
-            <li class="nav-item dropdown me-lg-2">
-              <a class="nav-link position-relative d-inline-flex align-items-center" href="#" id="notifBellBtn" role="button" data-bs-toggle="dropdown" aria-expanded="false" title="Notifications">
-                <i class="bi bi-bell-fill fs-5"></i>
+            <!-- Notifications Dropdown -->
+            <li class="nav-item dropdown">
+              <a class="nav-link position-relative d-inline-flex align-items-center gap-1" href="#" id="notifBellBtn" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                <span>Notifications</span>
                 <span id="notifBadge"
-                      class="position-absolute top-0 start-100 translate-middle badge rounded-pill {% if not unread_notifications_count %}d-none{% endif %}"
-                      style="background:var(--cmdi-orange); font-size:0.65rem;">
+                      class="badge rounded-pill {% if not unread_notifications_count %}d-none{% endif %}"
+                      style="background:var(--cmdi-orange); font-size:0.7rem;">
                   {{ unread_notifications_count }}
                 </span>
               </a>
               <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 p-0 overflow-hidden" style="border-radius:14px; width:330px; max-width:92vw;">
                 <li class="px-3 py-2 border-bottom d-flex justify-content-between align-items-center bg-light">
-                  <span class="fw-700 small" style="color:var(--cmdi-blue);"><i class="bi bi-bell me-1"></i>Notifications</span>
+                  <span class="fw-700 small" style="color:var(--cmdi-blue);">Notifications</span>
                   <form method="POST" action="{{ url_for('read_all_notifications') }}" class="m-0">
                     <button type="submit" class="btn btn-link btn-sm p-0 text-decoration-none fw-600" style="font-size:0.75rem; color:var(--cmdi-orange);">Mark all read</button>
                   </form>
@@ -91,10 +102,7 @@
                         <div class="text-muted mt-1" style="font-size:0.7rem;">{{ n.created_at[:16].replace('T', ' ') }}</div>
                       </a>
                     {% else %}
-                      <div class="text-center py-4 text-muted small">
-                        <i class="bi bi-bell-slash d-block fs-4 mb-1"></i>
-                        No notifications yet.
-                      </div>
+                      <div class="text-center py-4 text-muted small">No notifications yet.</div>
                     {% endfor %}
                   </div>
                 </li>
@@ -103,29 +111,37 @@
 
             <li class="nav-item dropdown">
               <a class="nav-link dropdown-toggle d-flex align-items-center gap-2" href="#" role="button" data-bs-toggle="dropdown">
-                <div class="rounded-circle d-flex align-items-center justify-content-center" style="width:32px;height:32px;background:var(--cmdi-orange);font-weight:700;font-size:0.85rem;">
-                  {{ current_user.name[0].upper() }}
-                </div>
+                {% if current_user.profile_image and is_image_src(current_user.profile_image) %}
+                  <img src="{{ current_user.profile_image }}" alt="{{ current_user.name }}" class="rounded-circle object-fit-cover bg-white" style="width:32px;height:32px;">
+                {% else %}
+                  <div class="rounded-circle d-flex align-items-center justify-content-center" style="width:32px;height:32px;background:var(--cmdi-orange);font-weight:700;font-size:0.85rem;">
+                    {{ current_user.name[0].upper() }}
+                  </div>
+                {% endif %}
                 <span class="d-none d-lg-block">{{ current_user.name.split()[0] }}</span>
               </a>
-              <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0" style="border-radius:12px; min-width:200px;">
+              <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0" style="border-radius:12px; min-width:220px;">
                 <li class="px-3 py-2 border-bottom">
                   <div class="fw-700 small">{{ current_user.name }}</div>
                   <div class="text-muted" style="font-size:0.75rem;">{{ current_user.email }}</div>
+                  {% if current_user.school_id %}
+                    <div class="text-muted font-monospace" style="font-size:0.74rem;">ID: {{ current_user.school_id }}</div>
+                  {% endif %}
                   <span class="badge mt-1" style="background:var(--cmdi-blue); font-size:0.65rem;">{{ current_user.role.upper() }}</span>
                 </li>
+                <li><a class="dropdown-item py-2" href="{{ url_for('profile') }}">My Profile</a></li>
                 {% if current_user.role == 'user' %}
-                  <li><a class="dropdown-item py-2" href="{{ url_for('wallet') }}"><i class="bi bi-wallet me-2 text-warning"></i>Wallet: ₱{{ '%.2f'|format(current_user.wallet_balance) }}</a></li>
-                  <li><a class="dropdown-item py-2" href="{{ url_for('orders') }}"><i class="bi bi-receipt me-2 text-primary"></i>My Orders</a></li>
+                  <li><a class="dropdown-item py-2" href="{{ url_for('wallet') }}">Wallet: ₱{{ '%.2f'|format(current_user.wallet_balance) }}</a></li>
+                  <li><a class="dropdown-item py-2" href="{{ url_for('orders') }}">My Orders</a></li>
                 {% else %}
-                  <li><a class="dropdown-item py-2" href="{{ url_for('admin_dashboard') }}"><i class="bi bi-graph-up me-2 text-primary"></i>Admin Dashboard</a></li>
+                  <li><a class="dropdown-item py-2" href="{{ url_for('admin_dashboard') }}">Admin Dashboard</a></li>
                 {% endif %}
                 <li><hr class="dropdown-divider"></li>
-                <li><a class="dropdown-item py-2 text-danger" href="{{ url_for('logout') }}"><i class="bi bi-box-arrow-right me-2"></i>Logout</a></li>
+                <li><a class="dropdown-item py-2 text-danger" href="{{ url_for('logout') }}">Logout</a></li>
               </ul>
             </li>
           {% else %}
-            <li class="nav-item"><a class="nav-link" href="{{ url_for('login') }}"><i class="bi bi-box-arrow-in-right me-1"></i>Login</a></li>
+            <li class="nav-item"><a class="nav-link" href="{{ url_for('login') }}">Login</a></li>
             <li class="nav-item ms-2"><a class="btn btn-sm fw-600 px-3 py-2" href="{{ url_for('register') }}" style="background:var(--cmdi-orange);color:#fff;border-radius:8px;">Create Account</a></li>
           {% endif %}
         </ul>
@@ -139,7 +155,6 @@
       {% if messages %}
         {% for category, message in messages %}
           <div class="alert alert-{{ category if category != 'error' else 'danger' }} alert-dismissible fade show shadow-sm d-flex align-items-center" role="alert" style="border-radius:12px; border-left: 4px solid;">
-            <i class="bi {% if category == 'success' %}bi-check-circle-fill text-success{% elif category == 'danger' or category == 'error' %}bi-exclamation-triangle-fill text-danger{% elif category == 'warning' %}bi-exclamation-circle-fill text-warning{% else %}bi-info-circle-fill text-primary{% endif %} me-2 fs-5"></i>
             <div class="flex-grow-1">{{ message }}</div>
             <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
           </div>
@@ -154,13 +169,16 @@
   <footer>
     <div class="container">
       <div class="d-flex flex-column flex-md-row justify-content-between align-items-center gap-2 text-center text-md-start">
-        <div>
-          <strong>🏫 CMDI Canteen Portal</strong>
-          <span style="opacity:0.6;"> &mdash; CARD-MRI Development Institute, Inc.</span>
+        <div class="d-flex align-items-center gap-2">
+          <img src="{{ url_for('serve_logo') }}" alt="CMDI Logo" class="rounded-circle bg-white p-1" style="width:26px;height:26px;object-fit:contain;">
+          <div>
+            <strong>CMDI Canteen Portal</strong>
+            <span style="opacity:0.75;"> &mdash; CARD-MRI Development Institute, Inc.</span>
+          </div>
         </div>
         <div class="d-flex align-items-center gap-3">
-          <span class="badge"><i class="bi bi-database me-1"></i>{{ db_type }}</span>
-          <span style="opacity:0.6;">&copy; {{ now_year }} CMDI</span>
+          <span class="badge">{{ db_type }}</span>
+          <span style="opacity:0.75;">&copy; {{ now_year }} CMDI</span>
         </div>
       </div>
     </div>
