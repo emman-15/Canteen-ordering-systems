@@ -14,24 +14,38 @@
   </div>
 </div>
 
-<!-- Gateway Status & Manual QR Fallback Settings -->
+<!-- Gateway Status & Manual QR Fallback Settings (Hide / Show) -->
 <div class="card shadow-sm border-0 mb-4">
   <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
-    <h5 class="mb-0 fw-bold">GCash &amp; Maya Payment Gateway</h5>
-    {% if gateway_enabled %}
-      <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2">
-        {{ gateway_label }} Connected ({{ 'Test Mode' if gateway_mode == 'test' else 'Live Mode' }})
-      </span>
-    {% else %}
-      <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-3 py-2">
-        Payment Gateway Key Not Set &mdash; Using Manual QR Fallback
-      </span>
-    {% endif %}
+    <div>
+      <h5 class="mb-0 fw-bold">GCash and Maya Payment Gateway</h5>
+      {% if gateway_enabled %}
+        <small class="text-muted">GCash and Maya checkouts and top-ups are processed automatically via {{ gateway_label }}.</small>
+      {% endif %}
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      {% if gateway_enabled %}
+        <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2">
+          {{ gateway_label }} Connected ({{ 'Test Mode' if gateway_mode == 'test' else 'Live Mode' }})
+        </span>
+      {% else %}
+        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-3 py-2">
+          Payment Gateway Key Not Set &mdash; Using Manual QR Fallback
+        </span>
+      {% endif %}
+      <button type="button" id="toggleQrBtn" class="btn btn-sm btn-outline-secondary fw-semibold">
+        {{ 'Show QR Settings' if gateway_enabled else 'Hide QR Settings' }}
+      </button>
+    </div>
   </div>
-  <div class="card-body p-4">
+  <div id="qrSettingsPanel" class="card-body p-4 {% if gateway_enabled %}d-none{% endif %}">
     {% if not gateway_enabled %}
       <div class="alert alert-info small mb-4">
         To enable automatic <strong>Xendit</strong> (or PayMongo) Checkout for GCash &amp; Maya, add <code>XENDIT_SECRET_KEY</code> to your Render Environment Variables. Until then, the manual Canteen QR settings below are shown to students.
+      </div>
+    {% else %}
+      <div class="alert alert-light border small mb-4">
+        Optional backup settings below are only shown to students if {{ gateway_label }} is disconnected.
       </div>
     {% endif %}
     <div class="row g-4">
@@ -211,6 +225,16 @@
 
 {% block scripts %}
 <script>
+(function() {
+  const toggleBtn = document.getElementById('toggleQrBtn');
+  const panel = document.getElementById('qrSettingsPanel');
+  if (toggleBtn && panel) {
+    toggleBtn.addEventListener('click', function() {
+      const hidden = panel.classList.toggle('d-none');
+      toggleBtn.textContent = hidden ? 'Show QR Settings' : 'Hide QR Settings';
+    });
+  }
+})();
 document.querySelectorAll('.qr-file-input').forEach(function(input) {
   input.addEventListener('change', function(e) {
     const file = e.target.files[0];
