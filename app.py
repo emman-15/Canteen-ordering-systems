@@ -154,7 +154,6 @@ class WalletTransaction(db.Model):
     amount = db.Column(db.Float, nullable=False)
     provider = db.Column(db.String(50), nullable=False, default='GCash')
     reference_number = db.Column(db.String(100), unique=True, nullable=False)
-    paymongo_session_id = db.Column(db.String(100), nullable=True, default='', index=True)
     xendit_invoice_id = db.Column(db.String(100), nullable=True, default='', index=True)
     status = db.Column(db.String(20), nullable=False, default='pending')
     created_at = db.Column(db.String(50), nullable=False, default=lambda: datetime.utcnow().isoformat())
@@ -193,7 +192,6 @@ class Order(db.Model):
     payment_method = db.Column(db.String(30), default='wallet')
     payment_status = db.Column(db.String(30), default='paid')
     payment_reference = db.Column(db.String(100), default='')
-    paymongo_session_id = db.Column(db.String(100), nullable=True, default='', index=True)
     xendit_invoice_id = db.Column(db.String(100), nullable=True, default='', index=True)
     status = db.Column(db.String(30), default='pending')
     pickup_time = db.Column(db.String(60), default='ASAP')
@@ -221,7 +219,6 @@ class CookToOrderRequest(db.Model):
     payment_method = db.Column(db.String(30), nullable=False, default='wallet')
     payment_status = db.Column(db.String(30), nullable=False, default='unpaid')
     payment_reference = db.Column(db.String(100), nullable=True, default='')
-    paymongo_session_id = db.Column(db.String(100), nullable=True, default='', index=True)
     xendit_invoice_id = db.Column(db.String(100), nullable=True, default='', index=True)
     status = db.Column(db.String(30), nullable=False, default='requested')
     admin_note = db.Column(db.String(255), nullable=True, default='')
@@ -280,11 +277,6 @@ def init_db():
                 "ALTER TABLE wallet_transaction ADD COLUMN status VARCHAR(20) NOT NULL DEFAULT 'approved'"
             ))
             db.session.commit()
-        if 'paymongo_session_id' not in cols:
-            db.session.execute(db.text(
-                "ALTER TABLE wallet_transaction ADD COLUMN paymongo_session_id VARCHAR(100) DEFAULT ''"
-            ))
-            db.session.commit()
         if 'xendit_invoice_id' not in cols:
             db.session.execute(db.text(
                 "ALTER TABLE wallet_transaction ADD COLUMN xendit_invoice_id VARCHAR(100) DEFAULT ''"
@@ -300,11 +292,6 @@ def init_db():
         if 'payment_reference' not in order_cols:
             db.session.execute(db.text(
                 'ALTER TABLE "order" ADD COLUMN payment_reference VARCHAR(100) DEFAULT \'\''
-            ))
-            db.session.commit()
-        if 'paymongo_session_id' not in order_cols:
-            db.session.execute(db.text(
-                'ALTER TABLE "order" ADD COLUMN paymongo_session_id VARCHAR(100) DEFAULT \'\''
             ))
             db.session.commit()
         if 'xendit_invoice_id' not in order_cols:
@@ -564,176 +551,6 @@ def restore_order_stock(order):
                 m.stock += oi.qty
 
 
-def is_paymongo_enabled():
-    return bool(os.environ.get('PAYMONGO_SECRET_KEY', '').strip())
-
-
-def _paymongo_request(method, path, payload=None):
-    secret_key = os.environ.get('PAYMONGO_SECRET_KEY', '').strip()
-    if not secret_key:
-        return None, 'PayMongo secret key is not configured.'
-    token = base64.b64encode(f'{secret_key}:'.encode('utf-8')).decode('ascii')
-    headers = {
-        'Accept': 'application/json',
-        'Content-Type': 'application/json',
-        'Authorization': f'Basic {token}',
-        'User-Agent': 'CMDI-Canteen-Portal/1.0',
-    }
-    data_bytes = json.dumps(payload).encode('utf-8') if payload is not None else None
-    req = urllib.request.Request(
-        f'https://api.paymongo.com{path}',
-        data=data_bytes,
-        headers=headers,
-        method=method.upper(),
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            raw = resp.read().decode('utf-8', errors='ignore')
-            return json.loads(raw), None
-    except urllib.error.HTTPError as e:
-        raw_err = e.read().decode('utf-8', errors='ignore')
-        try:
-            err_json = json.loads(raw_err)
-            errors = err_json.get('errors') or []
-            if errors and isinstance(errors, list):
-                detail = errors[0].get('detail') or raw_err
-                return None, f'PayMongo error ({e.code}): {detail}'
-        except Exception:
-            pass
-        return None, f'PayMongo HTTP {e.code}: {raw_err[:180] if raw_err else e.reason}'
-    except Exception as e:
-        return None, f'PayMongo connection error: {e}'
-
-
-def _create_paymongo_checkout(line_items, payment_method_types, description, success_url, cancel_url, metadata=None):
-    payload = {
-        'data': {
-            'attributes': {
-                'send_email_receipt': False,
-                'show_description': True,
-                'show_line_items': True,
-                'line_items': line_items,
-                'payment_method_types': payment_method_types,
-                'description': description,
-                'success_url': success_url,
-                'cancel_url': cancel_url,
-                'metadata': metadata or {},
-            }
-        }
-    }
-    res, err = _paymongo_request('POST', '/v1/checkout_sessions', payload)
-    if err or not res or 'data' not in res:
-        return None, None, err or 'Unexpected PayMongo response.'
-    data = res['data']
-    cs_id = data.get('id', '')
-    checkout_url = (data.get('attributes') or {}).get('checkout_url', '')
-    if not cs_id or not checkout_url:
-        return None, None, 'PayMongo did not return a valid checkout URL.'
-    return cs_id, checkout_url, None
-
-
-def _extract_paymongo_paid(session_data):
-    attrs = session_data.get('attributes') or {}
-    payments = attrs.get('payments') or []
-    pi_status = ((attrs.get('payment_intent') or {}).get('attributes') or {}).get('status')
-    is_paid = (
-        attrs.get('payment_status') == 'paid'
-        or pi_status == 'succeeded'
-        or any(((p.get('attributes') or {}).get('status') == 'paid') for p in payments)
-    )
-    pay_ref = payments[0].get('id') if payments and payments[0].get('id') else session_data.get('id', '')
-    return is_paid, pay_ref
-
-
-def _fulfill_paymongo_session(session_data):
-    cs_id = session_data.get('id', '')
-    if not cs_id:
-        return False, None, None
-    is_paid, pay_ref = _extract_paymongo_paid(session_data)
-    if not is_paid:
-        return False, None, None
-
-    tx = WalletTransaction.query.filter_by(paymongo_session_id=cs_id).first()
-    if tx:
-        if tx.status == 'pending':
-            tx.status = 'approved'
-            tx.reference_number = pay_ref or cs_id
-            tx.user.wallet_balance += tx.amount
-            add_notification(
-                tx.user_id,
-                f'Top-Up Credited (+P{tx.amount:.2f})',
-                f'Your PayMongo {tx.provider} top-up of P{tx.amount:.2f} (Ref: {tx.reference_number}) was credited automatically.',
-                url_for('wallet'),
-            )
-            notify_admins(
-                f'PayMongo Top-Up (+P{tx.amount:.2f})',
-                f'{tx.user.name} topped up P{tx.amount:.2f} via PayMongo {tx.provider} (Ref: {tx.reference_number}).',
-                url_for('admin_topups', tab='history'),
-            )
-            db.session.commit()
-        return True, 'wallet', tx
-
-    order = Order.query.filter_by(paymongo_session_id=cs_id).first()
-    if order:
-        if order.payment_status != 'paid' and order.status != 'cancelled':
-            order.payment_status = 'paid'
-            order.payment_reference = pay_ref or cs_id
-            add_notification(
-                order.user_id,
-                f'Payment Confirmed for Order #{order.id}',
-                f'Your PayMongo {order.payment_method.upper()} payment of P{order.total:.2f} (Ref: {order.payment_reference}) succeeded.',
-                url_for('orders'),
-            )
-            notify_admins(
-                f'PayMongo Paid Order #{order.id}',
-                f'{order.user.name} paid Order #{order.id} (P{order.total:.2f}) via PayMongo {order.payment_method.upper()}.',
-                url_for('admin_orders'),
-            )
-            db.session.commit()
-        return True, 'order', order
-
-    cook_req = CookToOrderRequest.query.filter_by(paymongo_session_id=cs_id).first()
-    if cook_req:
-        if cook_req.payment_status != 'paid' and cook_req.status not in ('declined', 'cancelled'):
-            cook_req.payment_status = 'paid'
-            cook_req.payment_reference = pay_ref or cs_id
-            add_notification(
-                cook_req.user_id,
-                f'Cook-to-Order #{cook_req.id} Payment Confirmed',
-                f'Your PayMongo {cook_req.payment_method.upper()} payment of P{cook_req.quoted_price:.2f} (Ref: {cook_req.payment_reference}) succeeded.',
-                url_for('cook_to_order'),
-            )
-            notify_admins(
-                f'PayMongo Paid Cook-to-Order #{cook_req.id}',
-                f'{cook_req.user.name} paid Cook-to-Order #{cook_req.id} "{cook_req.dish_name}" (P{cook_req.quoted_price:.2f}) via PayMongo.',
-                url_for('admin_cook_to_order'),
-            )
-            db.session.commit()
-        return True, 'cook_to_order', cook_req
-
-    return False, None, None
-
-
-def _verify_paymongo_webhook(raw_body, sig_header, webhook_secret):
-    if not sig_header or not webhook_secret:
-        return False
-    parts = {}
-    for seg in sig_header.split(','):
-        if '=' in seg:
-            k, v = seg.split('=', 1)
-            parts[k.strip()] = v.strip()
-    ts = parts.get('t', '')
-    if not ts:
-        return False
-    signed_payload = f'{ts}.'.encode('utf-8') + raw_body
-    expected = hmac.new(webhook_secret.encode('utf-8'), signed_payload, hashlib.sha256).hexdigest()
-    is_test = os.environ.get('PAYMONGO_SECRET_KEY', '').strip().startswith('sk_test_')
-    candidate = parts.get('te', '') if is_test else parts.get('li', '')
-    if not candidate:
-        candidate = parts.get('te') or parts.get('li') or ''
-    return bool(candidate and hmac.compare_digest(expected, candidate))
-
-
 def is_xendit_enabled():
     return bool(os.environ.get('XENDIT_SECRET_KEY', '').strip())
 
@@ -741,8 +558,6 @@ def is_xendit_enabled():
 def get_active_gateway():
     if is_xendit_enabled():
         return 'xendit'
-    if is_paymongo_enabled():
-        return 'paymongo'
     return 'manual'
 
 
@@ -921,9 +736,6 @@ def inject_globals():
     if active_gw == 'xendit':
         gw_label = 'Xendit'
         gw_mode = 'test' if os.environ.get('XENDIT_SECRET_KEY', '').strip().startswith('xnd_development_') else 'live'
-    elif active_gw == 'paymongo':
-        gw_label = 'PayMongo'
-        gw_mode = 'test' if os.environ.get('PAYMONGO_SECRET_KEY', '').strip().startswith('sk_test_') else 'live'
     else:
         gw_label = 'Manual QR'
         gw_mode = 'manual'
@@ -937,10 +749,8 @@ def inject_globals():
         is_image_src=is_image_src,
         active_gateway=active_gw,
         gateway_label=gw_label,
-        gateway_enabled=(active_gw in ('xendit', 'paymongo')),
+        gateway_enabled=(active_gw == 'xendit'),
         gateway_mode=gw_mode,
-        paymongo_enabled=(active_gw in ('xendit', 'paymongo')),
-        paymongo_mode=gw_mode,
         db_type=app.config.get('DB_TYPE', 'Database'),
         now_year=datetime.utcnow().year,
     )
@@ -1506,7 +1316,7 @@ def checkout():
 
     payment_status = 'paid'
     active_gw = get_active_gateway()
-    use_gateway_checkout = payment_method in ('gcash', 'maya') and active_gw in ('xendit', 'paymongo')
+    use_gateway_checkout = payment_method in ('gcash', 'maya') and active_gw == 'xendit'
     if payment_method == 'wallet':
         if user.wallet_balance < total:
             flash(f'Insufficient balance! Need P{total - user.wallet_balance:.2f} more.', 'danger')
@@ -1514,9 +1324,6 @@ def checkout():
         user.wallet_balance -= total
         payment_reference = ''
     elif use_gateway_checkout:
-        if active_gw == 'paymongo' and total < 20.0:
-            flash('PayMongo requires a minimum of P20.00 for GCash or Maya payments. Please add another item or pay using Wallet / Cash.', 'warning')
-            return redirect(url_for('checkout'))
         payment_status = 'awaiting_payment'
         payment_reference = ''
     elif payment_method in ('gcash', 'maya'):
@@ -1570,52 +1377,26 @@ def checkout():
                                   item_name=name, price=price, qty=qty))
 
     if use_gateway_checkout:
-        if active_gw == 'xendit':
-            xd_items = [
-                {'name': name, 'quantity': qty, 'price': round(float(price), 2)}
-                for _, name, price, qty in order_items_to_create
-            ]
-            inv_id, inv_url, xd_err = _create_xendit_invoice(
-                external_id=f'cmdi-order-{new_order.id}-{secrets.token_hex(2)}',
-                amount=total,
-                payer_email=user.email,
-                description=f'CMDI Canteen Order #{new_order.id}',
-                method_choice=payment_method,
-                success_url=url_for('xendit_success', kind='order', item_id=new_order.id, _external=True),
-                cancel_url=url_for('xendit_cancel', kind='order', item_id=new_order.id, _external=True),
-                items=xd_items,
-            )
-            if xd_err:
-                db.session.rollback()
-                flash(xd_err, 'danger')
-                return redirect(url_for('checkout'))
-            new_order.xendit_invoice_id = inv_id
-            redirect_url = inv_url
-        else:
-            pm_type = 'gcash' if payment_method == 'gcash' else 'paymaya'
-            pm_items = [
-                {
-                    'name': name,
-                    'amount': int(round(price * 100)),
-                    'currency': 'PHP',
-                    'quantity': qty,
-                }
-                for _, name, price, qty in order_items_to_create
-            ]
-            cs_id, checkout_url, pm_err = _create_paymongo_checkout(
-                line_items=pm_items,
-                payment_method_types=[pm_type],
-                description=f'CMDI Canteen Order #{new_order.id}',
-                success_url=url_for('paymongo_success', kind='order', item_id=new_order.id, _external=True),
-                cancel_url=url_for('paymongo_cancel', kind='order', item_id=new_order.id, _external=True),
-                metadata={'order_id': str(new_order.id), 'user_id': str(user.id)},
-            )
-            if pm_err:
-                db.session.rollback()
-                flash(pm_err, 'danger')
-                return redirect(url_for('checkout'))
-            new_order.paymongo_session_id = cs_id
-            redirect_url = checkout_url
+        xd_items = [
+            {'name': name, 'quantity': qty, 'price': round(float(price), 2)}
+            for _, name, price, qty in order_items_to_create
+        ]
+        inv_id, inv_url, xd_err = _create_xendit_invoice(
+            external_id=f'cmdi-order-{new_order.id}-{secrets.token_hex(2)}',
+            amount=total,
+            payer_email=user.email,
+            description=f'CMDI Canteen Order #{new_order.id}',
+            method_choice=payment_method,
+            success_url=url_for('xendit_success', kind='order', item_id=new_order.id, _external=True),
+            cancel_url=url_for('xendit_cancel', kind='order', item_id=new_order.id, _external=True),
+            items=xd_items,
+        )
+        if xd_err:
+            db.session.rollback()
+            flash(xd_err, 'danger')
+            return redirect(url_for('checkout'))
+        new_order.xendit_invoice_id = inv_id
+        redirect_url = inv_url
 
         for m_item, _ in menu_items_to_deduct:
             if m_item.stock <= 5:
@@ -1662,67 +1443,33 @@ def order_pay(order_id):
         return redirect(url_for('orders'))
 
     active_gw = get_active_gateway()
-    if order.payment_method in ('gcash', 'maya') and active_gw in ('xendit', 'paymongo'):
+    if order.payment_method in ('gcash', 'maya') and active_gw == 'xendit':
         if order.status == 'cancelled':
             flash('This order was cancelled.', 'warning')
             return redirect(url_for('orders'))
         if order.payment_status == 'paid':
             flash(f'Order #{order.id} is already paid.', 'info')
             return redirect(url_for('orders'))
-        if active_gw == 'xendit':
-            xd_items = [
-                {'name': oi.item_name, 'quantity': oi.qty, 'price': round(float(oi.price), 2)}
-                for oi in order.items
-            ] or [{'name': f'CMDI Canteen Order #{order.id}', 'quantity': 1, 'price': round(float(order.total), 2)}]
-            inv_id, inv_url, xd_err = _create_xendit_invoice(
-                external_id=f'cmdi-order-{order.id}-{secrets.token_hex(2)}',
-                amount=order.total,
-                payer_email=user.email,
-                description=f'CMDI Canteen Order #{order.id}',
-                method_choice=order.payment_method,
-                success_url=url_for('xendit_success', kind='order', item_id=order.id, _external=True),
-                cancel_url=url_for('xendit_cancel', kind='order', item_id=order.id, _external=True),
-                items=xd_items,
-            )
-            if xd_err:
-                flash(xd_err, 'danger')
-                return redirect(url_for('orders'))
-            order.xendit_invoice_id = inv_id
-            db.session.commit()
-            return redirect(inv_url)
-
-        if order.total < 20.0:
-            flash('PayMongo requires a minimum of P20.00 for GCash or Maya payments.', 'warning')
-            return redirect(url_for('orders'))
-        pm_type = 'gcash' if order.payment_method == 'gcash' else 'paymaya'
-        pm_items = [
-            {
-                'name': oi.item_name,
-                'amount': int(round(oi.price * 100)),
-                'currency': 'PHP',
-                'quantity': oi.qty,
-            }
+        xd_items = [
+            {'name': oi.item_name, 'quantity': oi.qty, 'price': round(float(oi.price), 2)}
             for oi in order.items
-        ] or [{
-            'name': f'CMDI Canteen Order #{order.id}',
-            'amount': int(round(order.total * 100)),
-            'currency': 'PHP',
-            'quantity': 1,
-        }]
-        cs_id, checkout_url, pm_err = _create_paymongo_checkout(
-            line_items=pm_items,
-            payment_method_types=[pm_type],
+        ] or [{'name': f'CMDI Canteen Order #{order.id}', 'quantity': 1, 'price': round(float(order.total), 2)}]
+        inv_id, inv_url, xd_err = _create_xendit_invoice(
+            external_id=f'cmdi-order-{order.id}-{secrets.token_hex(2)}',
+            amount=order.total,
+            payer_email=user.email,
             description=f'CMDI Canteen Order #{order.id}',
-            success_url=url_for('paymongo_success', kind='order', item_id=order.id, _external=True),
-            cancel_url=url_for('paymongo_cancel', kind='order', item_id=order.id, _external=True),
-            metadata={'order_id': str(order.id), 'user_id': str(user.id)},
+            method_choice=order.payment_method,
+            success_url=url_for('xendit_success', kind='order', item_id=order.id, _external=True),
+            cancel_url=url_for('xendit_cancel', kind='order', item_id=order.id, _external=True),
+            items=xd_items,
         )
-        if pm_err:
-            flash(pm_err, 'danger')
+        if xd_err:
+            flash(xd_err, 'danger')
             return redirect(url_for('orders'))
-        order.paymongo_session_id = cs_id
+        order.xendit_invoice_id = inv_id
         db.session.commit()
-        return redirect(checkout_url)
+        return redirect(inv_url)
 
     setting = get_payment_settings().get(order.payment_method)
     if request.method == 'POST':
@@ -1936,52 +1683,26 @@ def cook_to_order_pay(req_id):
         flash(f'Cook-to-Order #{pr.id} paid via CMDI Wallet (P{amount:.2f})!', 'success')
         return redirect(url_for('cook_to_order'))
 
-    if payment_method in ('gcash', 'maya') and active_gw in ('xendit', 'paymongo'):
+    if payment_method in ('gcash', 'maya') and active_gw == 'xendit':
         pr.payment_method = payment_method
         pr.payment_status = 'awaiting_payment'
-        if active_gw == 'xendit':
-            inv_id, inv_url, xd_err = _create_xendit_invoice(
-                external_id=f'cmdi-custom-{pr.id}-{secrets.token_hex(2)}',
-                amount=amount,
-                payer_email=user.email,
-                description=f'CMDI Cook-to-Order #{pr.id}: {pr.dish_name} x{pr.servings}',
-                method_choice=payment_method,
-                success_url=url_for('xendit_success', kind='cook_to_order', item_id=pr.id, _external=True),
-                cancel_url=url_for('xendit_cancel', kind='cook_to_order', item_id=pr.id, _external=True),
-                items=[{'name': f'Cook-to-Order: {pr.dish_name}', 'quantity': pr.servings, 'price': round(amount / max(1, pr.servings), 2)}],
-            )
-            if xd_err:
-                db.session.rollback()
-                flash(xd_err, 'danger')
-                return redirect(url_for('cook_to_order'))
-            pr.xendit_invoice_id = inv_id
-            db.session.commit()
-            return redirect(inv_url)
-
-        if amount < 20.0:
-            flash('PayMongo requires a minimum of P20.00 for GCash or Maya payments.', 'warning')
-            return redirect(url_for('cook_to_order'))
-        pm_type = 'gcash' if payment_method == 'gcash' else 'paymaya'
-        cs_id, checkout_url, pm_err = _create_paymongo_checkout(
-            line_items=[{
-                'name': f'Cook-to-Order #{pr.id}: {pr.dish_name} x{pr.servings}',
-                'amount': int(round(amount * 100)),
-                'currency': 'PHP',
-                'quantity': 1,
-            }],
-            payment_method_types=[pm_type],
-            description=f'CMDI Cook-to-Order #{pr.id}',
-            success_url=url_for('paymongo_success', kind='cook_to_order', item_id=pr.id, _external=True),
-            cancel_url=url_for('paymongo_cancel', kind='cook_to_order', item_id=pr.id, _external=True),
-            metadata={'cook_request_id': str(pr.id), 'user_id': str(user.id)},
+        inv_id, inv_url, xd_err = _create_xendit_invoice(
+            external_id=f'cmdi-custom-{pr.id}-{secrets.token_hex(2)}',
+            amount=amount,
+            payer_email=user.email,
+            description=f'CMDI Cook-to-Order #{pr.id}: {pr.dish_name} x{pr.servings}',
+            method_choice=payment_method,
+            success_url=url_for('xendit_success', kind='cook_to_order', item_id=pr.id, _external=True),
+            cancel_url=url_for('xendit_cancel', kind='cook_to_order', item_id=pr.id, _external=True),
+            items=[{'name': f'Cook-to-Order: {pr.dish_name}', 'quantity': pr.servings, 'price': round(amount / max(1, pr.servings), 2)}],
         )
-        if pm_err:
+        if xd_err:
             db.session.rollback()
-            flash(pm_err, 'danger')
+            flash(xd_err, 'danger')
             return redirect(url_for('cook_to_order'))
-        pr.paymongo_session_id = cs_id
+        pr.xendit_invoice_id = inv_id
         db.session.commit()
-        return redirect(checkout_url)
+        return redirect(inv_url)
 
     if payment_method in ('gcash', 'maya'):
         if not payment_reference or len(payment_reference) < 4:
@@ -2108,42 +1829,6 @@ def wallet():
                 tx.xendit_invoice_id = inv_id
                 db.session.commit()
                 return redirect(inv_url)
-        elif provider in ('GCash', 'Maya') and active_gw == 'paymongo':
-            if amount < 20.0:
-                flash('PayMongo requires a minimum top-up of P20.00 for GCash or Maya.', 'warning')
-            else:
-                pm_type = 'gcash' if provider == 'GCash' else 'paymaya'
-                tx = WalletTransaction(
-                    user_id=user.id,
-                    amount=amount,
-                    provider=provider,
-                    reference_number=f'PM-PENDING-{secrets.token_hex(4).upper()}',
-                    paymongo_session_id='',
-                    status='pending',
-                    created_at=datetime.utcnow().isoformat()
-                )
-                db.session.add(tx)
-                db.session.flush()
-                cs_id, checkout_url, pm_err = _create_paymongo_checkout(
-                    line_items=[{
-                        'name': f'CMDI Canteen Wallet Top-Up ({provider})',
-                        'amount': int(round(amount * 100)),
-                        'currency': 'PHP',
-                        'quantity': 1,
-                    }],
-                    payment_method_types=[pm_type],
-                    description=f'CMDI Wallet Top-Up #{tx.id} ({provider})',
-                    success_url=url_for('paymongo_success', kind='wallet', item_id=tx.id, _external=True),
-                    cancel_url=url_for('paymongo_cancel', kind='wallet', item_id=tx.id, _external=True),
-                    metadata={'wallet_tx_id': str(tx.id), 'user_id': str(user.id)},
-                )
-                if pm_err:
-                    db.session.rollback()
-                    flash(pm_err, 'danger')
-                else:
-                    tx.paymongo_session_id = cs_id
-                    db.session.commit()
-                    return redirect(checkout_url)
         elif provider in ('GCash', 'Maya'):
             if not reference_number or len(reference_number) < 4:
                 flash(f'Please enter a valid {provider} payment reference number (at least 4 characters).', 'danger')
@@ -2207,116 +1892,6 @@ def wallet():
     transactions = WalletTransaction.query.filter_by(user_id=user.id).order_by(WalletTransaction.created_at.desc()).all()
     return render_template('wallet.html', transactions=transactions,
                            payment_settings=get_payment_settings())
-
-
-# ---------------------------------------------------------------------------
-# PAYMONGO CALLBACKS & WEBHOOK
-# ---------------------------------------------------------------------------
-
-@app.route('/paymongo/success')
-@login_required
-def paymongo_success():
-    user = current_user()
-    kind = request.args.get('kind', '').strip().lower()
-    try:
-        item_id = int(request.args.get('item_id', 0))
-    except ValueError:
-        item_id = 0
-
-    cs_id = ''
-    if kind == 'wallet' and item_id:
-        tx = WalletTransaction.query.filter_by(id=item_id, user_id=user.id).first()
-        if tx and tx.status == 'approved':
-            flash(f'Top-up of P{tx.amount:.2f} via {tx.provider} is already credited!', 'success')
-            return redirect(url_for('wallet'))
-        cs_id = tx.paymongo_session_id if tx else ''
-    elif kind == 'order' and item_id:
-        order = Order.query.filter_by(id=item_id, user_id=user.id).first()
-        if order and order.payment_status == 'paid':
-            flash(f'Order #{order.id} is paid and confirmed!', 'success')
-            return redirect(url_for('orders'))
-        cs_id = order.paymongo_session_id if order else ''
-    elif kind == 'cook_to_order' and item_id:
-        pr = CookToOrderRequest.query.filter_by(id=item_id, user_id=user.id).first()
-        if pr and pr.payment_status == 'paid':
-            flash(f'Cook-to-Order Request #{pr.id} is paid and confirmed!', 'success')
-            return redirect(url_for('cook_to_order'))
-        cs_id = pr.paymongo_session_id if pr else ''
-
-    if not cs_id:
-        flash('Payment session not found.', 'warning')
-        fallback = 'wallet' if kind == 'wallet' else ('cook_to_order' if kind == 'cook_to_order' else 'orders')
-        return redirect(url_for(fallback))
-
-    res, err = _paymongo_request('GET', f'/v1/checkout_sessions/{cs_id}')
-    if err or not res or 'data' not in res:
-        flash(err or 'Unable to verify PayMongo payment yet. Please refresh shortly.', 'warning')
-        fallback = 'wallet' if kind == 'wallet' else ('cook_to_order' if kind == 'cook_to_order' else 'orders')
-        return redirect(url_for(fallback))
-
-    paid, fulfilled_kind, obj = _fulfill_paymongo_session(res['data'])
-    if paid and fulfilled_kind == 'wallet':
-        flash(f'PayMongo {obj.provider} payment successful! +P{obj.amount:.2f} credited to your wallet.', 'success')
-        return redirect(url_for('wallet'))
-    if paid and fulfilled_kind == 'order':
-        flash(f'Order #{obj.id} paid via PayMongo {obj.payment_method.upper()}! Your meal is now queued.', 'success')
-        return redirect(url_for('orders'))
-    if paid and fulfilled_kind == 'cook_to_order':
-        flash(f'Cook-to-Order Request #{obj.id} paid via PayMongo {obj.payment_method.upper()}! The kitchen will cook it shortly.', 'success')
-        return redirect(url_for('cook_to_order'))
-
-    flash('Payment is still being processed by PayMongo. Please refresh in a moment.', 'info')
-    fallback = 'wallet' if kind == 'wallet' else ('cook_to_order' if kind == 'cook_to_order' else 'orders')
-    return redirect(url_for(fallback))
-
-
-@app.route('/paymongo/cancel')
-@login_required
-def paymongo_cancel():
-    user = current_user()
-    kind = request.args.get('kind', '').strip().lower()
-    try:
-        item_id = int(request.args.get('item_id', 0))
-    except ValueError:
-        item_id = 0
-
-    if kind == 'wallet' and item_id:
-        tx = WalletTransaction.query.filter_by(id=item_id, user_id=user.id).first()
-        if tx and tx.status == 'pending' and tx.paymongo_session_id:
-            db.session.delete(tx)
-            db.session.commit()
-        flash('PayMongo wallet top-up was cancelled.', 'info')
-        return redirect(url_for('wallet'))
-
-    if kind == 'order' and item_id:
-        flash('PayMongo payment was cancelled. Click "Pay via PayMongo" to retry or cancel the order.', 'warning')
-        return redirect(url_for('orders'))
-    if kind == 'cook_to_order' and item_id:
-        flash('PayMongo payment was cancelled. You can retry paying from Cook-to-Order Requests.', 'warning')
-        return redirect(url_for('cook_to_order'))
-
-    return redirect(url_for('menu'))
-
-
-@app.route('/paymongo/webhook', methods=['POST'])
-def paymongo_webhook():
-    raw_body = request.get_data()
-    webhook_secret = os.environ.get('PAYMONGO_WEBHOOK_SECRET', '').strip()
-    if webhook_secret:
-        sig_header = request.headers.get('Paymongo-Signature', '')
-        if not _verify_paymongo_webhook(raw_body, sig_header, webhook_secret):
-            return jsonify({'error': 'Invalid signature'}), 400
-    try:
-        payload = json.loads(raw_body.decode('utf-8'))
-    except Exception:
-        return jsonify({'error': 'Invalid JSON'}), 400
-
-    attrs = (payload.get('data') or {}).get('attributes') or {}
-    if attrs.get('type') == 'checkout_session.payment.paid':
-        session_data = attrs.get('data') or {}
-        if session_data:
-            _fulfill_paymongo_session(session_data)
-    return jsonify({'received': True}), 200
 
 
 # ---------------------------------------------------------------------------
@@ -2620,6 +2195,9 @@ def admin_order_status(order_id):
     order = Order.query.get(order_id)
     new_status = request.form.get('status')
     if order and new_status in ('pending', 'preparing', 'ready', 'completed', 'cancelled'):
+        if new_status == 'cancelled' and order.status in ('ready', 'completed'):
+            flash('Cannot cancel an order that is already Ready or Completed.', 'warning')
+            return redirect(request.referrer or url_for('admin_orders'))
         if new_status == 'cancelled' and order.status != 'cancelled':
             restore_order_stock(order)
             if order.payment_method == 'wallet' and order.payment_status == 'paid':
@@ -2965,6 +2543,9 @@ def admin_cook_to_order_status(req_id):
     if admin_note:
         pr.admin_note = admin_note
     if new_status in ('requested', 'quoted', 'cooking', 'ready', 'completed', 'declined', 'cancelled'):
+        if new_status in ('declined', 'cancelled') and pr.status in ('ready', 'completed'):
+            flash('Cannot cancel or decline a Cook-to-Order request once it is already Ready or Completed.', 'warning')
+            return redirect(request.referrer or url_for('admin_cook_to_order'))
         was_closed = pr.status in ('declined', 'cancelled')
         pr.status = new_status
         if new_status in ('declined', 'cancelled') and not was_closed:
