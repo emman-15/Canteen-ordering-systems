@@ -198,6 +198,9 @@ class Order(db.Model):
     pickup_time = db.Column(db.String(60), default='ASAP')
     delivery_location = db.Column(db.String(255), default='')
     special_instructions = db.Column(db.Text, default='')
+    proof_of_delivery = db.Column(db.Text, nullable=True, default='')
+    proof_note = db.Column(db.String(255), nullable=True, default='')
+    delivered_at = db.Column(db.String(50), nullable=True, default='')
     created_at = db.Column(db.String(50), default=lambda: datetime.utcnow().isoformat())
     items = db.relationship('OrderItem', backref='order', lazy=True, cascade='all, delete-orphan')
 
@@ -283,6 +286,21 @@ def init_db():
                 'ALTER TABLE "order" ADD COLUMN xendit_invoice_id VARCHAR(100) DEFAULT \'\''
             ))
             db.session.commit()
+        if 'proof_of_delivery' not in order_cols:
+            db.session.execute(db.text(
+                'ALTER TABLE "order" ADD COLUMN proof_of_delivery TEXT DEFAULT \'\''
+            ))
+            db.session.commit()
+        if 'proof_note' not in order_cols:
+            db.session.execute(db.text(
+                'ALTER TABLE "order" ADD COLUMN proof_note VARCHAR(255) DEFAULT \'\''
+            ))
+            db.session.commit()
+        if 'delivered_at' not in order_cols:
+            db.session.execute(db.text(
+                'ALTER TABLE "order" ADD COLUMN delivered_at VARCHAR(50) DEFAULT \'\''
+            ))
+            db.session.commit()
     if 'menu_item' in tables:
         menu_cols = [c['name'] for c in inspector.get_columns('menu_item')]
         if 'stock' not in menu_cols:
@@ -300,6 +318,7 @@ def init_db():
                 ('menu_item', ('image_url', 'description')),
                 ('payment_setting', ('qr_image',)),
                 ('user', ('profile_image',)),
+                ('order', ('special_instructions', 'proof_of_delivery')),
             ):
                 if tbl_name in tables:
                     for col in inspector.get_columns(tbl_name):
@@ -311,23 +330,26 @@ def init_db():
                             ))
                             db.session.commit()
 
-    for prov in ('gcash', 'maya'):
+    for prov in ('gcash', 'maya', 'k2c'):
         if not PaymentSetting.query.filter_by(provider=prov).first():
             db.session.add(PaymentSetting(
                 provider=prov,
-                account_name='CMDI Canteen',
+                account_name='CMDI Canteen (konek2CARD)' if prov == 'k2c' else 'CMDI Canteen',
                 account_number='',
                 qr_image='',
                 updated_at=datetime.utcnow().isoformat(),
             ))
 
-    if not User.query.filter_by(email='admin@canteen.com').first():
+    admin_u = User.query.filter_by(email='admin@canteen.com').first()
+    if not admin_u:
         db.session.add(User(
             name='Canteen Admin', email='admin@canteen.com',
             password_hash=generate_password_hash('admin123'),
             role='admin', wallet_balance=0.0, school_id='ADMIN-001', phone='0917-111-2222',
             created_at=datetime.utcnow().isoformat()
         ))
+    elif not admin_u.school_id:
+        admin_u.school_id = 'ADMIN-001'
 
     legacy_placeholder = User.query.filter_by(email='student@canteen.com', name='Demo Student').first()
     if legacy_placeholder:
@@ -335,6 +357,10 @@ def init_db():
             db.session.delete(legacy_placeholder)
         else:
             legacy_placeholder.name = 'CMDI Student'
+
+    for u in User.query.all():
+        if not (u.school_id or '').strip():
+            u.school_id = 'ADMIN-001' if u.role == 'admin' else f'CMDI-{u.id:04d}'
 
     default_dishes = [
         ('Chicken Adobo Rice Bowl', 'Savory tender chicken braised in garlic, soy sauce, vinegar, with hot steamed rice.', 65.0, 'Meals', '/dish-photo/adobo.jpg', '15 mins', 'ready'),
@@ -436,6 +462,20 @@ def save_cart(cart):
 def is_image_src(val):
     v = (val or '').strip()
     return v.startswith(('http://', 'https://', '/', 'data:image/'))
+
+
+def validate_password_strength(pw):
+    if not pw or len(pw) < 8:
+        return False, 'Password must be at least 8 characters long.'
+    if not any(c.isupper() for c in pw):
+        return False, 'Password must contain at least one uppercase letter (A-Z).'
+    if not any(c.islower() for c in pw):
+        return False, 'Password must contain at least one lowercase letter (a-z).'
+    if not any(c.isdigit() for c in pw):
+        return False, 'Password must contain at least one number (0-9).'
+    if not any(not c.isalnum() for c in pw):
+        return False, 'Password must contain at least one symbol (e.g. !@#$%).'
+    return True, ''
 
 
 def extract_uploaded_image(req):
@@ -847,13 +887,17 @@ def register():
         password = request.form.get('password', '')
         phone = request.form.get('phone', '').strip()
         if not name or not school_id or not email or not password:
-            flash('Full name, School ID, email, and password are required.', 'danger')
+            flash('Full name, User ID (School ID), email, and password are required.', 'danger')
+            return redirect(url_for('register'))
+        pw_ok, pw_err = validate_password_strength(password)
+        if not pw_ok:
+            flash(pw_err, 'danger')
             return redirect(url_for('register'))
         if User.query.filter_by(email=email).first():
             flash('An account with that email already exists.', 'danger')
             return redirect(url_for('register'))
         if User.query.filter(db.func.lower(User.school_id) == school_id.lower()).first():
-            flash('An account with that School ID is already registered.', 'danger')
+            flash('An account with that User ID / School ID is already registered.', 'danger')
             return redirect(url_for('register'))
         db.session.add(User(
             name=name, school_id=school_id, email=email,
@@ -862,7 +906,7 @@ def register():
             created_at=datetime.utcnow().isoformat()
         ))
         db.session.commit()
-        flash('Account created successfully! Please log in.', 'success')
+        flash(f'Account created successfully! Please sign in using your User ID ({school_id}).', 'success')
         return redirect(url_for('login'))
     return render_template('register.html')
 
@@ -877,10 +921,11 @@ def profile():
             cur_pw = request.form.get('current_password', '')
             new_pw = request.form.get('new_password', '')
             conf_pw = request.form.get('confirm_password', '')
+            pw_ok, pw_err = validate_password_strength(new_pw)
             if not check_password_hash(user.password_hash, cur_pw):
                 flash('Current password is incorrect.', 'danger')
-            elif len(new_pw) < 6:
-                flash('New password must be at least 6 characters long.', 'danger')
+            elif not pw_ok:
+                flash(pw_err, 'danger')
             elif new_pw != conf_pw:
                 flash('New passwords do not match.', 'danger')
             else:
@@ -929,16 +974,16 @@ def profile():
 @app.route('/login', methods=['GET', 'POST'])
 def login():
     if request.method == 'POST':
-        email = request.form.get('email', '').strip().lower()
+        login_id = (request.form.get('user_id') or request.form.get('school_id') or '').strip()
         password = request.form.get('password', '')
-        user = User.query.filter_by(email=email).first()
+        user = User.query.filter(db.func.lower(User.school_id) == login_id.lower()).first() if login_id else None
         if user and check_password_hash(user.password_hash, password):
             session['user_id'] = user.id
             session['role'] = user.role
             session['name'] = user.name
             flash(f'Welcome back, {user.name}!', 'success')
             return redirect(url_for('admin_dashboard') if user.role == 'admin' else url_for('menu'))
-        flash('Invalid email or password.', 'danger')
+        flash('Invalid User ID or password.', 'danger')
         return redirect(url_for('login'))
     return render_template('login.html')
 
@@ -1154,8 +1199,9 @@ def reset_password():
         if not email or not code or not new_password:
             flash('All fields are required.', 'danger')
             return redirect(url_for('reset_password'))
-        if len(new_password) < 6:
-            flash('New password must be at least 6 characters long.', 'danger')
+        pw_ok, pw_err = validate_password_strength(new_password)
+        if not pw_ok:
+            flash(pw_err, 'danger')
             return redirect(url_for('reset_password'))
         if new_password != confirm_password:
             flash('Passwords do not match.', 'danger')
@@ -1356,7 +1402,7 @@ def checkout():
         return redirect(url_for('checkout'))
     pickup_time = request.form.get('pickup_time', 'ASAP').strip() or 'ASAP'
     payment_method = request.form.get('payment_method', 'wallet').strip().lower()
-    if payment_method not in ('wallet', 'gcash', 'maya', 'cash'):
+    if payment_method not in ('wallet', 'gcash', 'maya', 'k2c', 'cash'):
         payment_method = 'wallet'
     payment_reference = request.form.get('payment_reference', '').strip()
     special_instructions = request.form.get('special_instructions', '').strip()
@@ -1393,7 +1439,7 @@ def checkout():
             return redirect(url_for('checkout'))
         payment_status = 'awaiting_payment'
         payment_reference = ''
-    elif payment_method in ('gcash', 'maya'):
+    elif payment_method in ('gcash', 'maya', 'k2c'):
         if payment_reference:
             if len(payment_reference) < 4:
                 flash(f'Please enter a valid {payment_method.upper()} reference number (at least 4 characters).', 'danger')
@@ -1531,11 +1577,11 @@ def order_pay(order_id):
     if not order:
         flash('Order not found.', 'danger')
         return redirect(url_for('orders'))
-    if order.payment_method not in ('gcash', 'maya'):
+    if order.payment_method not in ('gcash', 'maya', 'k2c'):
         return redirect(url_for('orders'))
 
     active_gw = get_active_gateway()
-    if active_gw in ('xendit', 'paymongo'):
+    if order.payment_method in ('gcash', 'maya') and active_gw in ('xendit', 'paymongo'):
         if order.status == 'cancelled':
             flash('This order was cancelled.', 'warning')
             return redirect(url_for('orders'))
@@ -1708,9 +1754,16 @@ def wallet():
             amount = float(request.form.get('amount', 0))
         except ValueError:
             amount = 0.0
-        provider = request.form.get('provider', 'GCash').strip() or 'GCash'
-        if provider not in ('GCash', 'Maya', 'Cash'):
-            provider = 'GCash'
+        raw_prov = (request.form.get('provider', 'GCash') or 'GCash').strip()
+        prov_map = {
+            'gcash': 'GCash',
+            'maya': 'Maya',
+            'k2c': 'konek2CARD (K2C)',
+            'konek2card': 'konek2CARD (K2C)',
+            'konek2card (k2c)': 'konek2CARD (K2C)',
+            'cash': 'Cash',
+        }
+        provider = prov_map.get(raw_prov.lower(), 'GCash')
         reference_number = request.form.get('reference_number', '').strip()
 
         active_gw = get_active_gateway()
@@ -1781,7 +1834,7 @@ def wallet():
                     tx.paymongo_session_id = cs_id
                     db.session.commit()
                     return redirect(checkout_url)
-        elif provider in ('GCash', 'Maya'):
+        elif provider in ('GCash', 'Maya', 'konek2CARD (K2C)'):
             if not reference_number or len(reference_number) < 4:
                 flash(f'Please enter a valid {provider} payment reference number (at least 4 characters).', 'danger')
             elif WalletTransaction.query.filter(
@@ -2100,7 +2153,7 @@ def admin_topups():
 @admin_required
 def admin_payment_settings():
     provider = request.form.get('provider', '').strip().lower()
-    if provider not in ('gcash', 'maya'):
+    if provider not in ('gcash', 'maya', 'k2c'):
         flash('Invalid payment provider.', 'danger')
         return redirect(url_for('admin_topups'))
     setting = PaymentSetting.query.filter_by(provider=provider).first()
@@ -2270,6 +2323,38 @@ def admin_order_verify_payment(order_id):
         )
         db.session.commit()
         flash(f'Verified payment for Order #{order.id}{ref_txt}.', 'success')
+    return redirect(request.referrer or url_for('admin_orders'))
+
+
+@app.route('/admin/orders/proof/<int:order_id>', methods=['POST'])
+@login_required
+@admin_required
+def admin_order_proof(order_id):
+    order = Order.query.get(order_id)
+    if not order:
+        flash('Order not found.', 'danger')
+        return redirect(url_for('admin_orders'))
+    if order.status == 'cancelled':
+        flash('Cannot attach proof of delivery to a cancelled order.', 'warning')
+        return redirect(url_for('admin_orders'))
+    img_src = extract_uploaded_image(request)
+    if not img_src:
+        flash('Please upload a valid proof of delivery image (JPG, PNG, WEBP, GIF).', 'danger')
+        return redirect(request.referrer or url_for('admin_orders'))
+    note = request.form.get('proof_note', '').strip()[:255]
+    order.proof_of_delivery = img_src
+    order.proof_note = note
+    order.delivered_at = datetime.utcnow().isoformat()
+    if order.status in ('pending', 'preparing', 'ready'):
+        order.status = 'completed'
+    add_notification(
+        order.user_id,
+        f'Proof of Delivery Uploaded (#{order.id})',
+        f'Order #{order.id} has been delivered{" (" + note + ")" if note else ""} with photo proof attached.',
+        url_for('orders', tab='history'),
+    )
+    db.session.commit()
+    flash(f'Proof of delivery saved for Order #{order.id}.', 'success')
     return redirect(request.referrer or url_for('admin_orders'))
 
 
