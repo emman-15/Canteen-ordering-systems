@@ -296,11 +296,20 @@ def init_db():
             ))
             db.session.commit()
         if db.engine.dialect.name == 'postgresql':
-            for col in inspector.get_columns('menu_item'):
-                if col['name'] == 'image_url' and 'CHARACTER' in str(col['type']).upper():
-                    db.session.execute(db.text('ALTER TABLE menu_item ALTER COLUMN image_url TYPE TEXT'))
-                    db.session.commit()
-                    break
+            for tbl_name, col_names in (
+                ('menu_item', ('image_url', 'description')),
+                ('payment_setting', ('qr_image',)),
+                ('user', ('profile_image',)),
+            ):
+                if tbl_name in tables:
+                    for col in inspector.get_columns(tbl_name):
+                        col_type = str(col['type']).upper()
+                        if col['name'] in col_names and 'TEXT' not in col_type:
+                            quoted_tbl = f'"{tbl_name}"' if tbl_name in ('user', 'order') else tbl_name
+                            db.session.execute(db.text(
+                                f'ALTER TABLE {quoted_tbl} ALTER COLUMN {col["name"]} TYPE TEXT'
+                            ))
+                            db.session.commit()
 
     for prov in ('gcash', 'maya'):
         if not PaymentSetting.query.filter_by(provider=prov).first():
@@ -2278,11 +2287,11 @@ def admin_menu():
 @login_required
 @admin_required
 def admin_menu_add():
-    name = request.form.get('name', '').strip()
+    name = request.form.get('name', '').strip()[:120]
     description = request.form.get('description', '').strip()
-    category = request.form.get('category', 'General').strip() or 'General'
+    category = (request.form.get('category', 'General').strip() or 'General')[:50]
     image_src = extract_uploaded_image(request)
-    prep_time = request.form.get('prep_time', '15 mins').strip() or '15 mins'
+    prep_time = (request.form.get('prep_time', '15 mins').strip() or '15 mins')[:30]
     prep_status = request.form.get('prep_status', 'ready').strip().lower()
     if prep_status not in ('ready', 'cooking'):
         prep_status = 'ready'
