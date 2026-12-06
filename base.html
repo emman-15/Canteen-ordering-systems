@@ -140,9 +140,6 @@
                 <li><a class="dropdown-item py-2 text-danger" href="{{ url_for('logout') }}">Logout</a></li>
               </ul>
             </li>
-          {% else %}
-            <li class="nav-item"><a class="nav-link" href="{{ url_for('login') }}">Login</a></li>
-            <li class="nav-item ms-2"><a class="btn btn-sm fw-600 px-3 py-2" href="{{ url_for('register') }}" style="background:var(--cmdi-orange);color:#fff;border-radius:8px;">Create Account</a></li>
           {% endif %}
         </ul>
       </div>
@@ -332,6 +329,18 @@
     })();
   </script>
   {% endif %}
+  <script>
+    document.addEventListener('click', function(e) {
+      const btn = e.target.closest('.toggle-pw-btn');
+      if (!btn) return;
+      const group = btn.closest('.input-group');
+      const input = group ? group.querySelector('input') : null;
+      if (!input) return;
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      btn.textContent = show ? 'Hide' : 'Show';
+    });
+  </script>
   {% block scripts %}{% endblock %}
 </body>
 </html>
