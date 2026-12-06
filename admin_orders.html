@@ -4,12 +4,12 @@
 {% block content %}
 <div class="row align-items-center mb-4">
   <div class="col-md-7">
-    <h2 class="fw-bold mb-1">📦 Manage Online Orders</h2>
+    <h2 class="fw-bold mb-1">Manage Online Orders</h2>
     <p class="text-muted mb-0">
       {% if active_tab == 'history' %}
         Completed and cancelled orders archived in Order History.
       {% else %}
-        Active kitchen queue (pending &rarr; preparing &rarr; ready). Completed orders move to Order History automatically.
+        Active kitchen queue (pending &rarr; preparing &rarr; ready). Completed and cancelled orders move to Order History automatically.
       {% endif %}
     </p>
   </div>
@@ -26,19 +26,19 @@
     <div class="d-flex flex-wrap align-items-center gap-2">
       <a href="{{ url_for('admin_orders', tab='active', type=active_type) }}"
          class="btn btn-sm fw-semibold {% if active_tab == 'active' %}btn-success{% else %}btn-outline-secondary border-0{% endif %}">
-        <i class="bi bi-fire me-1"></i>Active Orders
+        Active Orders
         <span class="badge {% if active_tab == 'active' %}bg-light text-success{% else %}bg-warning text-dark{% endif %} ms-1">{{ active_count }}</span>
       </a>
       <a href="{{ url_for('admin_orders', tab='history', type=active_type) }}"
          class="btn btn-sm fw-semibold {% if active_tab == 'history' %}btn-primary{% else %}btn-outline-secondary border-0{% endif %}">
-        <i class="bi bi-clock-history me-1"></i>Order History
+        Order History
         <span class="badge {% if active_tab == 'history' %}bg-light text-primary{% else %}bg-secondary-subtle text-secondary{% endif %} ms-1">{{ history_count }}</span>
       </a>
     </div>
 
     <div class="d-flex flex-wrap align-items-center gap-2">
       <div class="d-flex flex-wrap gap-1 align-items-center">
-        <span class="small fw-bold text-muted me-1"><i class="bi bi-funnel me-1"></i>Status:</span>
+        <span class="small fw-bold text-muted me-1">Status:</span>
         {% set status_list = ['all', 'pending', 'preparing', 'ready'] if active_tab == 'active' else ['all', 'completed', 'cancelled'] %}
         {% for s in status_list %}
           <a href="{{ url_for('admin_orders', tab=active_tab, status=s, type=active_type) }}" class="btn btn-sm {% if active_status == s %}btn-success{% else %}btn-outline-secondary border-0{% endif %} text-capitalize">
@@ -72,7 +72,7 @@
             <th>Scheduled</th>
             <th>Payment</th>
             <th>Status</th>
-            <th class="pe-3 text-end">Update Status</th>
+            <th class="pe-3 text-end">Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -81,6 +81,9 @@
               <td class="ps-3 fw-bold">#{{ order.id }}</td>
               <td>
                 <div class="fw-semibold">{{ order.user.name }}</div>
+                {% if order.user.school_id %}
+                  <div class="small font-monospace text-muted">ID: {{ order.user.school_id }}</div>
+                {% endif %}
                 <small class="text-muted">{{ order.user.email }}</small>
                 {% if order.user.phone %}
                   <div class="small text-muted">{{ order.user.phone }}</div>
@@ -88,14 +91,10 @@
               </td>
               <td>
                 <span class="badge {% if order.order_type == 'delivery' %}bg-primary-subtle text-primary border border-primary-subtle{% else %}bg-success-subtle text-success border border-success-subtle{% endif %}">
-                  {% if order.order_type == 'delivery' %}
-                    🛵 Delivery
-                  {% else %}
-                    🥡 Takeout / Pickup
-                  {% endif %}
+                  {{ 'Delivery' if order.order_type == 'delivery' else 'Takeout / Pickup' }}
                 </span>
                 {% if order.order_type == 'delivery' and order.delivery_location %}
-                  <div class="small text-muted mt-1"><i class="bi bi-geo-alt me-1"></i>{{ order.delivery_location }}</div>
+                  <div class="small text-muted mt-1">{{ order.delivery_location }}</div>
                 {% endif %}
               </td>
               <td>
@@ -106,19 +105,17 @@
                 </ul>
                 {% if order.special_instructions %}
                   <div class="text-warning-emphasis small mt-1">
-                    <i class="bi bi-info-circle me-1"></i>Note: "{{ order.special_instructions }}"
+                    Note: "{{ order.special_instructions }}"
                   </div>
                 {% endif %}
               </td>
               <td class="fw-bold text-success fs-6">₱{{ '%.2f'|format(order.total) }}</td>
               <td class="small">
-                <i class="bi bi-clock me-1 text-muted"></i>{{ order.pickup_time }}
+                <div>{{ order.pickup_time }}</div>
                 <div class="text-muted" style="font-size: 0.75rem;">Placed {{ order.created_at[:16].replace('T', ' ') }}</div>
               </td>
               <td>
-                <span class="badge bg-light text-dark border text-uppercase small">
-                  {{ order.payment_method }}
-                </span>
+                <span class="badge bg-light text-dark border text-uppercase small">{{ order.payment_method }}</span>
                 <div class="small {% if order.payment_status == 'paid' %}text-success{% elif order.payment_status == 'refunded' %}text-danger{% else %}text-warning-emphasis fw-semibold{% endif %}">
                   {{ order.payment_status.replace('_', ' ')|title }}
                 </div>
@@ -127,9 +124,7 @@
                 {% endif %}
                 {% if order.payment_status != 'paid' and order.payment_status != 'refunded' and order.status != 'cancelled' %}
                   <form method="POST" action="{{ url_for('admin_order_verify_payment', order_id=order.id) }}" class="mt-1">
-                    <button type="submit" class="btn btn-xs btn-outline-success py-0 px-2" style="font-size:0.75rem;">
-                      <i class="bi bi-check-circle me-1"></i>Verify Paid
-                    </button>
+                    <button type="submit" class="btn btn-xs btn-outline-success py-0 px-2" style="font-size:0.75rem;">Verify Paid</button>
                   </form>
                 {% endif %}
               </td>
@@ -137,33 +132,26 @@
                 <span class="badge badge-status badge-{{ order.status }}">{{ order.status }}</span>
               </td>
               <td class="pe-3 text-end">
-                {% if order.status == 'cancelled' %}
-                  <span class="small text-muted">Cancelled by Customer</span>
-                {% elif active_tab == 'active' %}
+                {% if active_tab == 'active' %}
                   <div class="d-inline-flex flex-wrap gap-1 justify-content-end align-items-center">
                     <form method="POST" action="{{ url_for('admin_order_status', order_id=order.id) }}" class="d-inline-flex gap-1">
                       {% if order.status == 'pending' %}
-                        <button type="submit" name="status" value="preparing" class="btn btn-sm btn-primary fw-semibold" title="Start Preparing">
-                          ▶ Prepare
-                        </button>
-                        <button type="submit" name="status" value="ready" class="btn btn-sm btn-success fw-semibold" title="Skip straight to Ready (for pre-cooked meals)">
-                          🔔 Ready
-                        </button>
+                        <button type="submit" name="status" value="preparing" class="btn btn-sm btn-primary fw-semibold">Prepare</button>
+                        <button type="submit" name="status" value="ready" class="btn btn-sm btn-success fw-semibold">Ready</button>
                       {% elif order.status == 'preparing' %}
-                        <button type="submit" name="status" value="ready" class="btn btn-sm btn-success fw-semibold">
-                          🔔 Mark Ready
-                        </button>
+                        <button type="submit" name="status" value="ready" class="btn btn-sm btn-success fw-semibold">Mark Ready</button>
                       {% elif order.status == 'ready' %}
-                        <button type="submit" name="status" value="completed" class="btn btn-sm btn-success fw-semibold">
-                          ✅ Complete
-                        </button>
+                        <button type="submit" name="status" value="completed" class="btn btn-sm btn-success fw-semibold">Complete</button>
                       {% endif %}
+                    </form>
+                    <form method="POST" action="{{ url_for('admin_order_status', order_id=order.id) }}" onsubmit="return confirm('Cancel Order #{{ order.id }}? Stock will be restored and wallet refunded if applicable.');">
+                      <button type="submit" name="status" value="cancelled" class="btn btn-sm btn-outline-danger fw-semibold">Cancel</button>
                     </form>
                   </div>
                 {% else %}
                   <form method="POST" action="{{ url_for('admin_order_status', order_id=order.id) }}" class="d-inline-flex gap-1 justify-content-end">
                     <select name="status" class="form-select form-select-sm" style="width: 120px;">
-                      {% for st in ['pending', 'preparing', 'ready', 'completed'] %}
+                      {% for st in ['pending', 'preparing', 'ready', 'completed', 'cancelled'] %}
                         <option value="{{ st }}" {% if order.status == st %}selected{% endif %}>{{ st|capitalize }}</option>
                       {% endfor %}
                     </select>
@@ -175,7 +163,6 @@
           {% else %}
             <tr>
               <td colspan="9" class="text-center py-5 text-muted">
-                <i class="bi bi-inbox fs-2 text-secondary d-block mb-2"></i>
                 {% if active_tab == 'active' %}
                   No active orders in the queue. Completed and cancelled orders are in <a href="{{ url_for('admin_orders', tab='history') }}">Order History</a>.
                 {% else %}
