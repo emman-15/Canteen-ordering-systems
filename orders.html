@@ -114,6 +114,9 @@
                 <div class="col-6">
                   <span class="text-muted d-block">Service:</span>
                   <strong>{{ 'Delivery' if order.order_type == 'delivery' else 'Takeout / Pickup' }}</strong>
+                  {% if order.cook_to_order %}
+                    <span class="badge bg-warning text-dark ms-1">Cook-to-Order</span>
+                  {% endif %}
                 </div>
                 {% if order.order_type == 'delivery' and order.delivery_location %}
                   <div class="col-12 mt-1 pt-1 border-top">
@@ -181,7 +184,7 @@
             {% if order.payment_method in ('gcash', 'maya', 'k2c') and order.payment_status == 'awaiting_payment' and order.status != 'cancelled' %}
               <div class="d-flex gap-2">
                 <a href="{{ url_for('order_pay', order_id=order.id) }}" class="btn btn-sm btn-primary fw-semibold">
-                  {% if order.payment_method == 'k2c' %}Pay via K2C &amp; Enter Ref #{% elif gateway_enabled %}Pay via {{ gateway_label }}{% else %}Pay via QR &amp; Enter Ref #{% endif %}
+                  {% if order.payment_method == 'k2c' and active_gateway == 'xendit' %}Pay via Xendit (K2C){% elif order.payment_method == 'k2c' %}Pay via K2C &amp; Enter Ref #{% elif gateway_enabled %}Pay via {{ gateway_label }}{% else %}Pay via QR &amp; Enter Ref #{% endif %}
                 </a>
                 {% if order.status == 'pending' %}
                   <form method="POST" action="{{ url_for('cancel_order', order_id=order.id) }}" onsubmit="return confirm('Cancel this order?');">
