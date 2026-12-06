@@ -222,8 +222,11 @@
 
             <div class="mb-3">
               <label for="password" class="form-label fw-600 small text-muted mb-1">Password</label>
-              <input type="password" class="form-control ig-input" id="password" name="password"
-                     placeholder="Enter your password" required>
+              <div class="input-group">
+                <input type="password" class="form-control ig-input" id="password" name="password"
+                       placeholder="Enter your password" required>
+                <button type="button" class="btn btn-outline-secondary toggle-pw-btn fw-semibold" style="border-radius:0 12px 12px 0;">Show</button>
+              </div>
             </div>
 
             <button type="submit" class="btn w-100 ig-btn-primary mt-1 mb-3">
