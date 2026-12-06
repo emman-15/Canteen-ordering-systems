@@ -20,10 +20,11 @@
         <form method="POST" action="{{ url_for('register') }}">
           <div class="mb-3">
             <label for="school_id" class="form-label fw-600 small" style="color:var(--cmdi-blue);">
-              School ID Number <span class="text-danger">*</span>
+              User ID / School ID Number <span class="text-danger">*</span>
             </label>
             <input type="text" class="form-control font-monospace" id="school_id" name="school_id"
-                   placeholder="e.g. 2026-00123" required autofocus maxlength="60">
+                   placeholder="e.g. 2026-00123 (used to Sign In)" required autofocus maxlength="60">
+            <div class="form-text small">You will use this User ID (School ID) to log in to the portal.</div>
           </div>
 
           <div class="mb-3">
@@ -39,7 +40,7 @@
               Email Address <span class="text-danger">*</span>
             </label>
             <input type="email" class="form-control" id="email" name="email"
-                   placeholder="Enter your email" required>
+                   placeholder="Enter your email (for password recovery)" required>
           </div>
 
           <div class="mb-3">
@@ -56,8 +57,16 @@
             </label>
             <div class="input-group">
               <input type="password" class="form-control" id="password" name="password"
-                     placeholder="Create a password (min. 6 chars)" minlength="6" required>
+                     placeholder="Min. 8 chars (A-Z, a-z, 0-9, symbol)" minlength="8" required>
               <button type="button" class="btn btn-outline-secondary toggle-pw-btn fw-semibold">Show</button>
+            </div>
+            <div id="pwRulesBox" class="mt-2 p-2 rounded-3 bg-light border small">
+              <div class="fw-semibold text-muted mb-1" style="font-size:0.75rem;">Password Security Requirements:</div>
+              <div id="ruleLen" class="text-muted" style="font-size:0.75rem;">[ ] At least 8 characters</div>
+              <div id="ruleUpper" class="text-muted" style="font-size:0.75rem;">[ ] At least 1 uppercase letter (A-Z)</div>
+              <div id="ruleLower" class="text-muted" style="font-size:0.75rem;">[ ] At least 1 lowercase letter (a-z)</div>
+              <div id="ruleNum" class="text-muted" style="font-size:0.75rem;">[ ] At least 1 number (0-9)</div>
+              <div id="ruleSym" class="text-muted" style="font-size:0.75rem;">[ ] At least 1 symbol (!@#$%^&amp;*)</div>
             </div>
           </div>
 
@@ -77,4 +86,30 @@
     </div>
   </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function() {
+  const pw = document.getElementById('password');
+  if (!pw) return;
+  const rules = [
+    ['ruleLen', 'At least 8 characters', v => v.length >= 8],
+    ['ruleUpper', 'At least 1 uppercase letter (A-Z)', v => /[A-Z]/.test(v)],
+    ['ruleLower', 'At least 1 lowercase letter (a-z)', v => /[a-z]/.test(v)],
+    ['ruleNum', 'At least 1 number (0-9)', v => /[0-9]/.test(v)],
+    ['ruleSym', 'At least 1 symbol (!@#$%^&*)', v => /[^A-Za-z0-9]/.test(v)],
+  ];
+  pw.addEventListener('input', function() {
+    const val = pw.value || '';
+    rules.forEach(function([id, text, fn]) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const ok = fn(val);
+      el.textContent = (ok ? '[OK] ' : '[ ] ') + text;
+      el.className = ok ? 'text-success fw-semibold' : 'text-muted';
+    });
+  });
+})();
+</script>
 {% endblock %}
