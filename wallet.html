@@ -84,10 +84,10 @@
           </div>
 
           {% if gateway_enabled %}
-            <div id="walletPaymongoBox" class="p-3 mb-3 rounded-3 border bg-light text-center">
+            <div id="walletGatewayBox" class="p-3 mb-3 rounded-3 border bg-light text-center">
               <div class="fw-bold small mb-1" style="color:var(--cmdi-blue);">{{ gateway_label }} Secure Checkout</div>
               <div class="small text-muted">
-                You will be redirected to <strong>{{ gateway_label }}</strong> to authorize your GCash or Maya payment{% if active_gateway == 'paymongo' %} (min ₱20.00){% endif %}. Funds are credited automatically.
+                You will be redirected to <strong>{{ gateway_label }}</strong> to authorize your GCash or Maya payment. Funds are credited automatically.
               </div>
             </div>
             <div id="walletQrGcash" class="d-none"></div>
@@ -235,7 +235,7 @@ function toggleWalletQR() {
   const isGcash = document.getElementById('provGcash').checked;
   const isMaya = document.getElementById('provMaya').checked;
   const isCash = document.getElementById('provCash').checked;
-  const pmBox = document.getElementById('walletPaymongoBox');
+  const pmBox = document.getElementById('walletGatewayBox');
   if (pmBox) pmBox.classList.toggle('d-none', isCash);
   document.getElementById('walletQrGcash').classList.toggle('d-none', !isGcash || GATEWAY_ENABLED);
   document.getElementById('walletQrMaya').classList.toggle('d-none', !isMaya || GATEWAY_ENABLED);
