@@ -1,11 +1,17 @@
-﻿{% extends 'base.html' %}
+{% extends 'base.html' %}
 {% block title %}Menu &amp; Ordering - CMDI Canteen Portal{% endblock %}
 
 {% block content %}
 <div class="row align-items-center mb-4 g-3">
   <div class="col-lg-7">
     <h2 class="fw-bold mb-1">Fresh Food Menu</h2>
-    <p class="text-muted mb-0">Pre-order ready-to-serve dishes or freshly cooked meals for fast pickup or delivery.</p>
+    <p class="text-muted mb-0">
+      {% if current_user %}
+        Pre-order ready-to-serve dishes or freshly cooked meals for fast pickup or delivery.
+      {% else %}
+        Browse available dishes and live stock. Sign in to add items to your cart and place an order.
+      {% endif %}
+    </p>
   </div>
   <div class="col-lg-5">
     <div class="d-flex gap-2 align-items-center">
@@ -18,9 +24,13 @@
           <button class="btn btn-success" type="submit">Search</button>
         </div>
       </form>
-      {% if cart_count > 0 %}
+      {% if current_user and cart_count > 0 %}
         <a href="{{ url_for('cart') }}" class="btn btn-primary fw-semibold text-nowrap shadow-sm">
           Cart ({{ cart_count }})
+        </a>
+      {% elif not current_user %}
+        <a href="{{ url_for('login') }}" class="btn btn-primary fw-semibold text-nowrap shadow-sm">
+          Sign In to Order
         </a>
       {% endif %}
     </div>
@@ -86,24 +96,26 @@
               </div>
             </div>
 
-            {% if can_order %}
-              <form method="POST" action="{{ url_for('add_to_cart', item_id=item.id) }}" class="mt-2">
-                {% if append_mode %}
-                  <input type="hidden" name="append" value="1">
-                {% endif %}
-                <div class="d-flex gap-1 align-items-center mb-2">
-                  <label class="small text-muted fw-semibold me-1">Qty</label>
-                  <input type="number" name="qty" value="1" min="1" max="{{ item.stock }}" class="form-control form-control-sm text-center" style="max-width: 65px;" aria-label="Quantity">
-                  <button type="submit" class="btn btn-outline-primary btn-sm flex-grow-1 fw-semibold">Add to Cart</button>
-                </div>
-                <button type="submit" formaction="{{ url_for('order_now', item_id=item.id) }}" class="btn btn-success btn-sm w-100 fw-semibold">
-                  {{ 'Add & Checkout' if append_mode else 'Order Now' }}
+            {% if current_user %}
+              {% if can_order %}
+                <form method="POST" action="{{ url_for('add_to_cart', item_id=item.id) }}" class="mt-2">
+                  {% if append_mode %}
+                    <input type="hidden" name="append" value="1">
+                  {% endif %}
+                  <div class="d-flex gap-1 align-items-center mb-2">
+                    <label class="small text-muted fw-semibold me-1">Qty</label>
+                    <input type="number" name="qty" value="1" min="1" max="{{ item.stock }}" class="form-control form-control-sm text-center" style="max-width: 65px;" aria-label="Quantity">
+                    <button type="submit" class="btn btn-outline-primary btn-sm flex-grow-1 fw-semibold">Add to Cart</button>
+                  </div>
+                  <button type="submit" formaction="{{ url_for('order_now', item_id=item.id) }}" class="btn btn-success btn-sm w-100 fw-semibold">
+                    {{ 'Add & Checkout' if append_mode else 'Order Now' }}
+                  </button>
+                </form>
+              {% else %}
+                <button type="button" class="btn btn-secondary w-100 mt-2" disabled>
+                  {{ 'Not Available' if not item.available else 'Out of Stock' }}
                 </button>
-              </form>
-            {% else %}
-              <button type="button" class="btn btn-secondary w-100 mt-2" disabled>
-                {{ 'Not Available' if not item.available else 'Out of Stock' }}
-              </button>
+              {% endif %}
             {% endif %}
           </div>
         </div>
