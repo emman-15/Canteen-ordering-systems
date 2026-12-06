@@ -4,102 +4,173 @@
 {% block content %}
 <div class="row align-items-center mb-4 g-2">
   <div class="col-md-7">
-    <h2 class="fw-bold mb-1">👥 Student Accounts &amp; Wallets</h2>
-    <p class="text-muted mb-0">Search students, view their latest Reference #, and add counter cash top-ups quickly.</p>
+    <h2 class="fw-bold mb-1">Student Accounts &amp; Wallets</h2>
+    <p class="text-muted mb-0">Search students by School ID or name, add counter top-ups, and review Top-Up History.</p>
   </div>
   <div class="col-md-5 d-flex flex-wrap justify-content-md-end align-items-center gap-2">
-    <div class="input-group input-group-sm" style="max-width: 240px;">
-      <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
-      <input type="text" id="studentSearchInput" class="form-control" placeholder="Search name, email, phone..." oninput="filterStudents()">
-    </div>
+    {% if active_tab == 'students' %}
+      <input type="text" id="studentSearchInput" class="form-control form-control-sm" style="max-width: 240px;"
+             placeholder="Search School ID, name, email..." oninput="filterStudents()">
+    {% endif %}
     <span class="badge bg-secondary-subtle text-secondary border px-3 py-2">
       {{ users|length }} Student(s)
     </span>
   </div>
 </div>
 
-<div class="card shadow-sm border-0">
-  <div class="card-body p-0">
-    <div class="table-responsive">
-      <table class="table table-hover align-middle mb-0">
-        <thead class="table-light">
-          <tr>
-            <th class="ps-3">ID</th>
-            <th>Student Name</th>
-            <th>Email</th>
-            <th>Phone</th>
-            <th>Current Balance</th>
-            <th>Latest Ref #</th>
-            <th>Registered</th>
-            <th class="pe-3 text-end" style="width: 390px;">Counter Top-Up (Add Cash)</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for u in users %}
-            {% set ltx = latest_txs.get(u.id) %}
-            <tr class="student-row" data-search="{{ (u.name ~ ' ' ~ u.email ~ ' ' ~ (u.phone or ''))|lower }}">
-              <td class="ps-3 fw-bold text-muted">#{{ u.id }}</td>
-              <td class="fw-semibold">{{ u.name }}</td>
-              <td>{{ u.email }}</td>
-              <td>
-                <span class="text-muted">{{ u.phone or 'N/A' }}</span>
-              </td>
-              <td>
-                <span class="badge bg-success-subtle text-success fs-6 border border-success-subtle px-2 py-1">
-                  ₱{{ '%.2f'|format(u.wallet_balance) }}
-                </span>
-              </td>
-              <td class="small">
-                {% if ltx %}
-                  {% if ltx.reference_number.startswith('CASH-') %}
-                    <span class="text-muted fst-italic">No Ref (Cash)</span>
-                  {% elif ltx.reference_number.startswith('PM-PENDING-') %}
-                    <span class="text-muted fst-italic">Awaiting {{ gateway_label if gateway_enabled else 'Gateway' }}</span>
-                  {% else %}
-                    <span class="font-monospace fw-semibold text-primary">{{ ltx.reference_number }}</span>
-                  {% endif %}
-                  <div class="text-muted" style="font-size: 0.72rem;">{{ ltx.provider }} &bull; ₱{{ '%.2f'|format(ltx.amount) }}</div>
-                {% else %}
-                  <span class="text-muted">None yet</span>
-                {% endif %}
-              </td>
-              <td class="small text-muted">{{ u.created_at[:10] }}</td>
-              <td class="pe-3 text-end">
-                <form method="POST" action="{{ url_for('admin_user_topup', user_id=u.id) }}" class="d-inline-flex flex-column align-items-end gap-1">
-                  <div class="d-inline-flex gap-1 justify-content-end flex-nowrap">
-                    <div class="input-group input-group-sm" style="width: 105px;">
-                      <span class="input-group-text bg-white">₱</span>
-                      <input type="number" step="0.01" min="1" max="10000" name="amount" id="amt_{{ u.id }}" class="form-control" placeholder="100" required>
-                    </div>
-                    <input type="text" name="reference_number" class="form-control form-control-sm" style="width: 120px;" placeholder="Ref # (opt)" maxlength="50">
-                    <button type="submit" class="btn btn-sm btn-success">
-                      <i class="bi bi-plus-lg"></i> Add
-                    </button>
-                  </div>
-                  <div class="d-flex gap-1">
-                    {% for quick_amt in [50, 100, 200, 500] %}
-                      <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" style="font-size:0.7rem;" onclick="document.getElementById('amt_{{ u.id }}').value='{{ quick_amt }}'">+₱{{ quick_amt }}</button>
-                    {% endfor %}
-                  </div>
-                </form>
-              </td>
-            </tr>
-          {% else %}
-            <tr>
-              <td colspan="8" class="text-center py-5 text-muted">No student accounts registered yet.</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+<!-- Tabs: Student Accounts vs Top-Up History -->
+<div class="card shadow-sm border-0 mb-4">
+  <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <a href="{{ url_for('admin_users', tab='students') }}"
+         class="btn btn-sm fw-semibold {% if active_tab == 'students' %}btn-success{% else %}btn-outline-secondary border-0{% endif %}">
+        Student Accounts ({{ users|length }})
+      </a>
+      <a href="{{ url_for('admin_users', tab='history') }}"
+         class="btn btn-sm fw-semibold {% if active_tab == 'history' %}btn-primary{% else %}btn-outline-secondary border-0{% endif %}">
+        Top-Up History ({{ history_count }})
+      </a>
     </div>
   </div>
 </div>
+
+{% if active_tab == 'students' %}
+  <div class="card shadow-sm border-0">
+    <div class="card-body p-0">
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th class="ps-3">School ID</th>
+              <th>Student Name</th>
+              <th>Email</th>
+              <th>Phone</th>
+              <th>Current Balance</th>
+              <th>Latest Ref #</th>
+              <th>Registered</th>
+              <th class="pe-3 text-end" style="width: 380px;">Counter Top-Up (Add Cash)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for u in users %}
+              {% set ltx = latest_txs.get(u.id) %}
+              <tr class="student-row" data-search="{{ ((u.school_id or '') ~ ' ' ~ u.name ~ ' ' ~ u.email ~ ' ' ~ (u.phone or ''))|lower }}">
+                <td class="ps-3 font-monospace fw-bold text-primary">{{ u.school_id or ('#' ~ u.id) }}</td>
+                <td class="fw-semibold">{{ u.name }}</td>
+                <td>{{ u.email }}</td>
+                <td><span class="text-muted">{{ u.phone or 'N/A' }}</span></td>
+                <td>
+                  <span class="badge bg-success-subtle text-success fs-6 border border-success-subtle px-2 py-1">
+                    ₱{{ '%.2f'|format(u.wallet_balance) }}
+                  </span>
+                </td>
+                <td class="small">
+                  {% if ltx %}
+                    {% if ltx.reference_number.startswith('CASH-') %}
+                      <span class="text-muted fst-italic">No Ref (Cash)</span>
+                    {% elif ltx.reference_number.startswith('PM-PENDING-') %}
+                      <span class="text-muted fst-italic">Awaiting {{ gateway_label if gateway_enabled else 'Gateway' }}</span>
+                    {% else %}
+                      <span class="font-monospace fw-semibold text-primary">{{ ltx.reference_number }}</span>
+                    {% endif %}
+                    <div class="text-muted" style="font-size: 0.72rem;">{{ ltx.provider }} &bull; ₱{{ '%.2f'|format(ltx.amount) }}</div>
+                  {% else %}
+                    <span class="text-muted">None yet</span>
+                  {% endif %}
+                </td>
+                <td class="small text-muted">{{ u.created_at[:10] }}</td>
+                <td class="pe-3 text-end">
+                  <form method="POST" action="{{ url_for('admin_user_topup', user_id=u.id) }}" class="d-inline-flex flex-column align-items-end gap-1">
+                    <div class="d-inline-flex gap-1 justify-content-end flex-nowrap">
+                      <div class="input-group input-group-sm" style="width: 105px;">
+                        <span class="input-group-text bg-white">₱</span>
+                        <input type="number" step="0.01" min="1" max="10000" name="amount" id="amt_{{ u.id }}" class="form-control" placeholder="100" required>
+                      </div>
+                      <input type="text" name="reference_number" class="form-control form-control-sm" style="width: 120px;" placeholder="Ref # (opt)" maxlength="50">
+                      <button type="submit" class="btn btn-sm btn-success">Add</button>
+                    </div>
+                    <div class="d-flex gap-1">
+                      {% for quick_amt in [50, 100, 200, 500] %}
+                        <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" style="font-size:0.7rem;" onclick="document.getElementById('amt_{{ u.id }}').value='{{ quick_amt }}'">+₱{{ quick_amt }}</button>
+                      {% endfor %}
+                    </div>
+                  </form>
+                </td>
+              </tr>
+            {% else %}
+              <tr>
+                <td colspan="8" class="text-center py-5 text-muted">No student accounts registered yet.</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+{% else %}
+  <!-- Top-Up History Table -->
+  <div class="card shadow-sm border-0">
+    <div class="card-body p-0">
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th class="ps-3">#</th>
+              <th>School ID</th>
+              <th>Student</th>
+              <th>Method</th>
+              <th>Reference Number</th>
+              <th>Amount</th>
+              <th>Status</th>
+              <th class="pe-3 text-end">Date</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for tx in history_txs %}
+              <tr>
+                <td class="ps-3 fw-bold text-muted">#{{ tx.id }}</td>
+                <td class="font-monospace small text-primary">{{ tx.user.school_id or ('#' ~ tx.user.id) }}</td>
+                <td>
+                  <div class="fw-semibold">{{ tx.user.name }}</div>
+                  <small class="text-muted">{{ tx.user.email }}</small>
+                </td>
+                <td><span class="badge bg-primary-subtle text-primary border border-primary-subtle">{{ tx.provider }}</span></td>
+                <td class="font-monospace small fw-semibold">
+                  {% if tx.reference_number.startswith('CASH-') %}
+                    <span class="text-muted fw-normal fst-italic">No Ref (Cash)</span>
+                  {% else %}
+                    {{ tx.reference_number }}
+                  {% endif %}
+                </td>
+                <td class="fw-bold text-success">₱{{ '%.2f'|format(tx.amount) }}</td>
+                <td>
+                  {% if tx.status == 'approved' %}
+                    <span class="badge bg-success-subtle text-success border border-success-subtle">Approved</span>
+                  {% else %}
+                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle">Rejected</span>
+                  {% endif %}
+                </td>
+                <td class="pe-3 text-end small text-muted">{{ tx.created_at[:16].replace('T', ' ') }}</td>
+              </tr>
+            {% else %}
+              <tr>
+                <td colspan="8" class="text-center py-5 text-muted">No processed top-up history records yet.</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}
 <script>
 function filterStudents() {
-  const q = (document.getElementById('studentSearchInput').value || '').trim().toLowerCase();
+  const inp = document.getElementById('studentSearchInput');
+  if (!inp) return;
+  const q = (inp.value || '').trim().toLowerCase();
   document.querySelectorAll('.student-row').forEach(function(row) {
     const hay = row.getAttribute('data-search') || '';
     row.style.display = (!q || hay.includes(q)) ? '' : 'none';
