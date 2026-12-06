@@ -181,10 +181,10 @@
               <span class="fw-bold fs-5 text-success">₱{{ '%.2f'|format(order.total) }}</span>
             </div>
 
-            {% if order.payment_method in ('gcash', 'maya', 'k2c') and order.payment_status == 'awaiting_payment' and order.status != 'cancelled' %}
+            {% if order.payment_method in ('gcash', 'maya') and order.payment_status == 'awaiting_payment' and order.status != 'cancelled' %}
               <div class="d-flex gap-2">
                 <a href="{{ url_for('order_pay', order_id=order.id) }}" class="btn btn-sm btn-primary fw-semibold">
-                  {% if order.payment_method == 'k2c' and active_gateway == 'xendit' %}Pay via Xendit (K2C){% elif order.payment_method == 'k2c' %}Pay via K2C &amp; Enter Ref #{% elif gateway_enabled %}Pay via {{ gateway_label }}{% else %}Pay via QR &amp; Enter Ref #{% endif %}
+                  {% if gateway_enabled %}Pay via {{ gateway_label }}{% else %}Pay via QR &amp; Enter Ref #{% endif %}
                 </a>
                 {% if order.status == 'pending' %}
                   <form method="POST" action="{{ url_for('cancel_order', order_id=order.id) }}" onsubmit="return confirm('Cancel this order?');">
