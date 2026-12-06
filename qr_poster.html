@@ -21,16 +21,12 @@
 
 <div class="row align-items-center mb-4 no-print">
   <div class="col-md-7">
-    <h2 class="fw-bold mb-1">📱 Canteen QR Code Poster</h2>
+    <h2 class="fw-bold mb-1">Canteen QR Code Poster</h2>
     <p class="text-muted mb-0">Print or download this QR code poster for the canteen counter and walls so students can scan and order fast.</p>
   </div>
   <div class="col-md-5 text-md-end mt-2 mt-md-0 d-flex justify-content-md-end gap-2">
-    <button type="button" class="btn btn-primary fw-semibold" onclick="downloadQR()">
-      <i class="bi bi-download me-1"></i> Download QR PNG
-    </button>
-    <button type="button" class="btn btn-success fw-semibold" onclick="window.print()">
-      <i class="bi bi-printer me-1"></i> Print Poster
-    </button>
+    <button type="button" class="btn btn-primary fw-semibold" onclick="downloadQR()">Download QR PNG</button>
+    <button type="button" class="btn btn-success fw-semibold" onclick="window.print()">Print Poster</button>
   </div>
 </div>
 
@@ -45,9 +41,7 @@
         <input type="url" id="qrUrlInput" class="form-control" value="{{ default_url }}">
       </div>
       <div class="col-md-4 d-flex align-items-end pt-md-4">
-        <button type="button" class="btn btn-outline-primary w-100 fw-semibold" onclick="renderQR()">
-          <i class="bi bi-arrow-repeat me-1"></i> Update QR Code
-        </button>
+        <button type="button" class="btn btn-outline-primary w-100 fw-semibold" onclick="renderQR()">Update QR Code</button>
       </div>
     </div>
   </div>
@@ -61,14 +55,19 @@
 
       <div class="card-body p-4 p-md-5 text-center">
         <div class="mb-2">
-          <span class="badge px-3 py-2 fw-bold" style="background:var(--cmdi-blue); color:#fff; font-size:0.85rem; border-radius:50px;">
-            🏫 CMDI CANTEEN PORTAL
-          </span>
+          <img src="{{ url_for('serve_logo') }}" alt="CARD-MRI Development Institute Logo"
+               class="rounded-circle bg-white p-1 border shadow-sm mb-2"
+               style="width:72px;height:72px;object-fit:contain;">
+          <div>
+            <span class="badge px-3 py-2 fw-bold" style="background:var(--cmdi-blue); color:#fff; font-size:0.85rem; border-radius:50px;">
+              CMDI CANTEEN PORTAL
+            </span>
+          </div>
         </div>
         <p class="text-muted small mb-3">CARD-MRI Development Institute, Inc.</p>
 
         <h2 class="fw-800 mb-1" style="color:var(--cmdi-blue);">SCAN TO ORDER</h2>
-        <p class="fw-semibold mb-4" style="color:var(--cmdi-orange);">Skip the line — Order ahead on your phone!</p>
+        <p class="fw-semibold mb-4" style="color:var(--cmdi-orange);">Skip the line — Order ahead on your phone</p>
 
         <div class="d-inline-block p-3 bg-white rounded-4 border border-2 mb-3" style="border-color: var(--cmdi-orange) !important;">
           <div id="qrcodeContainer"></div>
