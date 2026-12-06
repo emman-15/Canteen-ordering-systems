@@ -1,4 +1,4 @@
-﻿{% extends 'base.html' %}
+{% extends 'base.html' %}
 {% block title %}Manage Orders - CMDI Canteen Portal Admin{% endblock %}
 
 {% block content %}
@@ -130,6 +130,18 @@
               </td>
               <td>
                 <span class="badge badge-status badge-{{ order.status }}">{{ order.status }}</span>
+                {% if order.proof_of_delivery and is_image_src(order.proof_of_delivery) %}
+                  <div class="mt-2">
+                    <a href="{{ order.proof_of_delivery }}" target="_blank" class="d-inline-block">
+                      <img src="{{ order.proof_of_delivery }}" alt="Proof #{{ order.id }}"
+                           class="rounded border" style="width:46px;height:46px;object-fit:cover;">
+                    </a>
+                    <div class="small text-success fw-semibold" style="font-size:0.72rem;">Proof Attached</div>
+                    {% if order.proof_note %}
+                      <div class="small text-muted" style="font-size:0.7rem;">{{ order.proof_note }}</div>
+                    {% endif %}
+                  </div>
+                {% endif %}
               </td>
               <td class="pe-3 text-end">
                 {% if active_tab == 'active' %}
@@ -148,6 +160,15 @@
                       <button type="submit" name="status" value="cancelled" class="btn btn-sm btn-outline-danger fw-semibold">Cancel</button>
                     </form>
                   </div>
+                  {% if order.order_type == 'delivery' or order.status == 'ready' %}
+                    <form method="POST" action="{{ url_for('admin_order_proof', order_id=order.id) }}" enctype="multipart/form-data" class="mt-2 p-2 rounded border bg-light text-start proof-upload-form" style="max-width:250px;margin-left:auto;">
+                      <input type="hidden" name="image_data" class="proof-data-input">
+                      <label class="form-label mb-1 fw-semibold" style="font-size:0.72rem;">Proof of Delivery Photo</label>
+                      <input type="file" name="image_file" accept="image/*" class="form-control form-control-sm mb-1 proof-file-input" required>
+                      <input type="text" name="proof_note" class="form-control form-control-sm mb-1" placeholder="Receiver / Room note (optional)">
+                      <button type="submit" class="btn btn-xs btn-outline-success w-100 fw-semibold" style="font-size:0.74rem;">Upload Proof &amp; Complete</button>
+                    </form>
+                  {% endif %}
                 {% else %}
                   <form method="POST" action="{{ url_for('admin_order_status', order_id=order.id) }}" class="d-inline-flex gap-1 justify-content-end">
                     <select name="status" class="form-select form-select-sm" style="width: 120px;">
@@ -157,6 +178,15 @@
                     </select>
                     <button type="submit" class="btn btn-sm btn-outline-secondary">Set</button>
                   </form>
+                  {% if order.status == 'completed' and not order.proof_of_delivery %}
+                    <form method="POST" action="{{ url_for('admin_order_proof', order_id=order.id) }}" enctype="multipart/form-data" class="mt-2 p-2 rounded border bg-light text-start proof-upload-form" style="max-width:250px;margin-left:auto;">
+                      <input type="hidden" name="image_data" class="proof-data-input">
+                      <label class="form-label mb-1 fw-semibold" style="font-size:0.72rem;">Attach Proof of Delivery</label>
+                      <input type="file" name="image_file" accept="image/*" class="form-control form-control-sm mb-1 proof-file-input" required>
+                      <input type="text" name="proof_note" class="form-control form-control-sm mb-1" placeholder="Receiver / Room note">
+                      <button type="submit" class="btn btn-xs btn-outline-primary w-100 fw-semibold" style="font-size:0.74rem;">Save Proof</button>
+                    </form>
+                  {% endif %}
                 {% endif %}
               </td>
             </tr>
@@ -179,6 +209,34 @@
 {% endblock %}
 
 {% block scripts %}
+<script>
+document.querySelectorAll('.proof-file-input').forEach(function(inp) {
+  inp.addEventListener('change', function(e) {
+    const file = e.target.files[0];
+    const form = inp.closest('.proof-upload-form');
+    const hidden = form ? form.querySelector('.proof-data-input') : null;
+    if (!file || !hidden || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = function(ev) {
+      const img = new Image();
+      img.onload = function() {
+        const maxDim = 900;
+        let w = img.width, h = img.height;
+        if (w > maxDim || h > maxDim) {
+          if (w >= h) { h = Math.round(h * (maxDim / w)); w = maxDim; }
+          else { w = Math.round(w * (maxDim / h)); h = maxDim; }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        hidden.value = canvas.toDataURL('image/jpeg', 0.8);
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+});
+</script>
 {% if active_tab == 'active' %}
 <script>
 (function() {
