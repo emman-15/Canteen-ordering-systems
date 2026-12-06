@@ -10,10 +10,10 @@
   }
   .ig-left-hero {
     position: relative;
-    padding: 1.25rem 1rem;
+    padding: 1rem 0.5rem;
   }
   .ig-headline {
-    font-size: clamp(1.75rem, 2.8vw, 2.45rem);
+    font-size: clamp(1.7rem, 2.7vw, 2.4rem);
     font-weight: 800;
     line-height: 1.2;
     letter-spacing: -0.02em;
@@ -24,59 +24,92 @@
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
   }
-  .ig-collage {
+  .ig-slider-box {
     position: relative;
     width: 100%;
     max-width: 440px;
-    height: 310px;
-    margin: 1.75rem auto 0;
+    margin: 1.5rem auto 0;
+    user-select: none;
+    touch-action: pan-y;
   }
-  .ig-card {
+  .ig-collage {
+    position: relative;
+    width: 100%;
+    height: 300px;
+    overflow: visible;
+    cursor: grab;
+  }
+  .ig-collage:active {
+    cursor: grabbing;
+  }
+  .ig-slide {
     position: absolute;
+    left: 50%;
+    top: 12px;
+    width: 210px;
+    height: 272px;
     border-radius: 20px;
     overflow: hidden;
-    background: #fff;
-    border: 4px solid #fff;
+    background: #ffffff;
+    border: 4px solid #ffffff;
     box-shadow: 0 18px 40px rgba(15, 23, 42, 0.16);
+    transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.4s ease, box-shadow 0.4s ease;
+    pointer-events: none;
+    opacity: 0;
+    z-index: 0;
+    transform: translateX(-50%) scale(0.75);
   }
-  .ig-card img {
+  .ig-slide img {
     width: 100%;
     height: 100%;
     object-fit: cover;
     display: block;
+    pointer-events: none;
+    -webkit-user-drag: none;
   }
-  .ig-card-left {
-    width: 175px;
-    height: 225px;
-    left: 8px;
-    top: 44px;
-    transform: rotate(-7deg);
-    z-index: 1;
+  .ig-slide.is-center {
+    opacity: 1;
+    z-index: 4;
+    pointer-events: auto;
+    transform: translateX(-50%) scale(1) rotate(0deg);
+    box-shadow: 0 24px 50px rgba(0, 48, 135, 0.24);
   }
-  .ig-card-right {
-    width: 175px;
-    height: 225px;
-    right: 8px;
-    top: 46px;
-    transform: rotate(7deg);
-    z-index: 1;
+  .ig-slide.is-prev {
+    opacity: 0.92;
+    z-index: 2;
+    pointer-events: auto;
+    cursor: pointer;
+    transform: translateX(-118%) scale(0.86) rotate(-7deg);
   }
-  .ig-card-center {
-    width: 215px;
-    height: 280px;
-    left: 50%;
-    top: 10px;
-    transform: translateX(-50%);
-    z-index: 3;
-    border-color: #fff;
-    box-shadow: 0 24px 50px rgba(0, 48, 135, 0.22);
+  .ig-slide.is-next {
+    opacity: 0.92;
+    z-index: 2;
+    pointer-events: auto;
+    cursor: pointer;
+    transform: translateX(18%) scale(0.86) rotate(7deg);
+  }
+  .ig-slide-caption {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    background: rgba(15, 23, 42, 0.82);
+    color: #fff;
+    border-radius: 12px;
+    padding: 0.45rem 0.65rem;
+    font-size: 0.76rem;
+    opacity: 0;
+    transition: opacity 0.25s ease;
+  }
+  .ig-slide.is-center .ig-slide-caption {
+    opacity: 1;
   }
   .ig-pill {
     position: absolute;
-    z-index: 4;
+    z-index: 5;
     background: #ffffff;
     color: var(--cmdi-blue);
-    font-size: 0.75rem;
+    font-size: 0.74rem;
     font-weight: 700;
     padding: 0.35rem 0.75rem;
     border-radius: 999px;
@@ -84,26 +117,65 @@
     border: 1px solid #e2e8f0;
   }
   .ig-pill-top {
-    top: 18px;
-    left: 24px;
+    top: 2px;
+    left: 14px;
   }
   .ig-pill-bottom {
-    bottom: 22px;
-    right: 22px;
+    bottom: 42px;
+    right: 14px;
     background: var(--cmdi-orange);
     color: #ffffff;
     border-color: transparent;
   }
-  .ig-pill-caption {
+  .ig-slider-nav {
     position: absolute;
-    left: 10px;
-    right: 10px;
-    bottom: 10px;
-    background: rgba(15, 23, 42, 0.78);
-    color: #fff;
-    border-radius: 12px;
-    padding: 0.45rem 0.65rem;
-    font-size: 0.78rem;
+    top: 46%;
+    transform: translateY(-50%);
+    z-index: 6;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 1px solid #cbd5e1;
+    background: rgba(255, 255, 255, 0.94);
+    color: var(--cmdi-blue);
+    font-weight: 800;
+    font-size: 1rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 6px 14px rgba(15, 23, 42, 0.14);
+  }
+  .ig-slider-nav:hover {
+    background: var(--cmdi-blue);
+    color: #ffffff;
+    border-color: var(--cmdi-blue);
+  }
+  .ig-nav-prev { left: 4px; }
+  .ig-nav-next { right: 4px; }
+  .ig-dots {
+    display: flex;
+    justify-content: center;
+    gap: 7px;
+    margin-top: 0.5rem;
+  }
+  .ig-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 999px;
+    border: none;
+    padding: 0;
+    background: #cbd5e1;
+    transition: width 0.25s ease, background 0.25s ease;
+  }
+  .ig-dot.active {
+    width: 24px;
+    background: var(--cmdi-orange);
+  }
+  @media (max-width: 575.98px) {
+    .ig-collage { height: 265px; }
+    .ig-slide { width: 175px; height: 235px; }
+    .ig-slide.is-prev { transform: translateX(-105%) scale(0.84) rotate(-6deg); }
+    .ig-slide.is-next { transform: translateX(5%) scale(0.84) rotate(6deg); }
   }
   .ig-right-panel {
     background: #ffffff;
@@ -158,7 +230,7 @@
 
 <div class="ig-split-wrap py-2">
   <div class="row w-100 align-items-center justify-content-center g-4 g-lg-5 mx-auto" style="max-width: 1120px;">
-    <!-- Left Visual Showcase Panel -->
+    <!-- Left Visual Showcase Panel (Swipeable / Clickable Slider) -->
     <div class="col-lg-6 ig-divider-col">
       <div class="ig-left-hero text-center text-lg-start pe-lg-4">
         <div class="d-inline-flex align-items-center gap-2 mb-3 px-3 py-1 rounded-pill bg-white border shadow-sm">
@@ -171,34 +243,68 @@
           Skip the break-time line and enjoy
           <span class="ig-headline-accent">fresh campus meals.</span>
         </h1>
-        <p class="text-muted mb-0" style="font-size:0.98rem;">
-          Check Ready Now dishes, add meals to your cart, and pay cashlessly with your CMDI Wallet, GCash, or Maya.
+        <p class="text-muted mb-0" style="font-size:0.96rem;">
+          Check Ready Now dishes, order ahead, and pay cashlessly with your CMDI Wallet, GCash, Maya, or konek2CARD (K2C).
         </p>
 
-        <div class="ig-collage">
-          <span class="ig-pill ig-pill-top">Ready Now</span>
-          <span class="ig-pill ig-pill-bottom">Cashless Wallet</span>
+        <div class="ig-slider-box" id="dishSliderBox">
+          <span class="ig-pill ig-pill-top" id="sliderBadgeTop">Ready Now</span>
+          <span class="ig-pill ig-pill-bottom">Cashless &amp; K2C</span>
 
-          <div class="ig-card ig-card-left">
-            <img src="{{ url_for('serve_dish_photo', slug='turon') }}" alt="Crispy Banana Turon">
-          </div>
+          <button type="button" class="ig-slider-nav ig-nav-prev" id="sliderPrevBtn" aria-label="Previous dish">&lsaquo;</button>
+          <button type="button" class="ig-slider-nav ig-nav-next" id="sliderNextBtn" aria-label="Next dish">&rsaquo;</button>
 
-          <div class="ig-card ig-card-right">
-            <img src="{{ url_for('serve_dish_photo', slug='adobo') }}" alt="Chicken Adobo Rice Bowl">
-          </div>
-
-          <div class="ig-card ig-card-center">
-            <img src="{{ url_for('serve_dish_photo', slug='halohalo') }}" alt="Special Halo-Halo Supreme">
-            <div class="ig-pill-caption d-flex justify-content-between align-items-center gap-2">
-              <span class="fw-bold text-nowrap">CMDI Canteen</span>
-              <span class="badge text-nowrap" style="background:var(--cmdi-orange);font-size:0.68rem;">Order Online</span>
+          <div class="ig-collage" id="dishSliderTrack">
+            <div class="ig-slide" data-badge="Dessert">
+              <img src="{{ url_for('serve_dish_photo', slug='halohalo') }}" alt="Special Halo-Halo Supreme">
+              <div class="ig-slide-caption d-flex justify-content-between align-items-center gap-2">
+                <span class="fw-bold text-nowrap">Special Halo-Halo</span>
+                <span class="badge text-nowrap" style="background:var(--cmdi-orange);font-size:0.68rem;">P55.00</span>
+              </div>
+            </div>
+            <div class="ig-slide" data-badge="Ready Now">
+              <img src="{{ url_for('serve_dish_photo', slug='adobo') }}" alt="Chicken Adobo Rice Bowl">
+              <div class="ig-slide-caption d-flex justify-content-between align-items-center gap-2">
+                <span class="fw-bold text-nowrap">Chicken Adobo</span>
+                <span class="badge text-nowrap" style="background:var(--cmdi-orange);font-size:0.68rem;">P65.00</span>
+              </div>
+            </div>
+            <div class="ig-slide" data-badge="Ready Now">
+              <img src="{{ url_for('serve_dish_photo', slug='turon') }}" alt="Crispy Banana Turon">
+              <div class="ig-slide-caption d-flex justify-content-between align-items-center gap-2">
+                <span class="fw-bold text-nowrap">Banana Turon</span>
+                <span class="badge text-nowrap" style="background:var(--cmdi-orange);font-size:0.68rem;">P25.00</span>
+              </div>
+            </div>
+            <div class="ig-slide" data-badge="Ready Now">
+              <img src="{{ url_for('serve_dish_photo', slug='spaghetti') }}" alt="Filipino Sweet Spaghetti">
+              <div class="ig-slide-caption d-flex justify-content-between align-items-center gap-2">
+                <span class="fw-bold text-nowrap">Sweet Spaghetti</span>
+                <span class="badge text-nowrap" style="background:var(--cmdi-orange);font-size:0.68rem;">P45.00</span>
+              </div>
+            </div>
+            <div class="ig-slide" data-badge="Meals">
+              <img src="{{ url_for('serve_dish_photo', slug='sisig') }}" alt="Sizzling Pork Sisig">
+              <div class="ig-slide-caption d-flex justify-content-between align-items-center gap-2">
+                <span class="fw-bold text-nowrap">Pork Sisig w/ Rice</span>
+                <span class="badge text-nowrap" style="background:var(--cmdi-orange);font-size:0.68rem;">P75.00</span>
+              </div>
             </div>
           </div>
+
+          <div class="ig-dots" id="dishSliderDots">
+            <button type="button" class="ig-dot active" data-idx="0" aria-label="Slide 1"></button>
+            <button type="button" class="ig-dot" data-idx="1" aria-label="Slide 2"></button>
+            <button type="button" class="ig-dot" data-idx="2" aria-label="Slide 3"></button>
+            <button type="button" class="ig-dot" data-idx="3" aria-label="Slide 4"></button>
+            <button type="button" class="ig-dot" data-idx="4" aria-label="Slide 5"></button>
+          </div>
+          <div class="text-center text-muted mt-1" style="font-size:0.74rem;">Swipe or tap arrows to browse highlights</div>
         </div>
       </div>
     </div>
 
-    <!-- Right Clean Login Panel -->
+    <!-- Right Clean Login Panel (User ID + Show/Hide Password) -->
     <div class="col-md-8 col-lg-5">
       <div class="ig-right-panel">
         <div style="height: 5px; background: linear-gradient(90deg, var(--cmdi-blue), var(--cmdi-orange));"></div>
@@ -215,9 +321,9 @@
 
           <form method="POST" action="{{ url_for('login') }}">
             <div class="mb-3">
-              <label for="email" class="form-label fw-600 small text-muted mb-1">Email Address</label>
-              <input type="email" class="form-control ig-input" id="email" name="email"
-                     placeholder="Enter your CMDI or personal email" required autofocus>
+              <label for="user_id" class="form-label fw-600 small text-muted mb-1">User ID (School ID)</label>
+              <input type="text" class="form-control ig-input font-monospace" id="user_id" name="user_id"
+                     placeholder="e.g. 2026-00123 or ADMIN-001" required autofocus>
             </div>
 
             <div class="mb-3">
@@ -259,4 +365,92 @@
     </div>
   </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function() {
+  const track = document.getElementById('dishSliderTrack');
+  if (!track) return;
+  const slides = Array.from(track.querySelectorAll('.ig-slide'));
+  const dots = Array.from(document.querySelectorAll('#dishSliderDots .ig-dot'));
+  const topBadge = document.getElementById('sliderBadgeTop');
+  const prevBtn = document.getElementById('sliderPrevBtn');
+  const nextBtn = document.getElementById('sliderNextBtn');
+  const total = slides.length;
+  let current = 0;
+  let timer = null;
+
+  function render(idx) {
+    current = ((idx % total) + total) % total;
+    const prevIdx = (current - 1 + total) % total;
+    const nextIdx = (current + 1) % total;
+    slides.forEach(function(el, i) {
+      el.classList.remove('is-center', 'is-prev', 'is-next');
+      if (i === current) el.classList.add('is-center');
+      else if (i === prevIdx) el.classList.add('is-prev');
+      else if (i === nextIdx) el.classList.add('is-next');
+    });
+    dots.forEach(function(d, i) { d.classList.toggle('active', i === current); });
+    if (topBadge && slides[current]) {
+      topBadge.textContent = slides[current].getAttribute('data-badge') || 'Ready Now';
+    }
+  }
+
+  function startAuto() {
+    stopAuto();
+    timer = setInterval(function() { render(current + 1); }, 3500);
+  }
+  function stopAuto() {
+    if (timer) { clearInterval(timer); timer = null; }
+  }
+
+  if (prevBtn) prevBtn.addEventListener('click', function() { render(current - 1); startAuto(); });
+  if (nextBtn) nextBtn.addEventListener('click', function() { render(current + 1); startAuto(); });
+  dots.forEach(function(d) {
+    d.addEventListener('click', function() {
+      render(parseInt(d.getAttribute('data-idx') || '0', 10));
+      startAuto();
+    });
+  });
+  slides.forEach(function(el, i) {
+    el.addEventListener('click', function() {
+      if (i !== current) { render(i); startAuto(); }
+    });
+  });
+
+  // Mobile Touch Swipe & Laptop Pointer Drag Support
+  let startX = null;
+  track.addEventListener('touchstart', function(e) {
+    if (e.touches && e.touches.length) { startX = e.touches[0].clientX; stopAuto(); }
+  }, { passive: true });
+  track.addEventListener('touchend', function(e) {
+    if (startX === null) return;
+    const endX = (e.changedTouches && e.changedTouches[0]) ? e.changedTouches[0].clientX : startX;
+    const dx = endX - startX;
+    if (Math.abs(dx) > 35) render(current + (dx < 0 ? 1 : -1));
+    startX = null;
+    startAuto();
+  }, { passive: true });
+
+  let mouseX = null;
+  track.addEventListener('mousedown', function(e) { mouseX = e.clientX; stopAuto(); });
+  window.addEventListener('mouseup', function(e) {
+    if (mouseX === null) return;
+    const dx = e.clientX - mouseX;
+    if (Math.abs(dx) > 40) render(current + (dx < 0 ? 1 : -1));
+    mouseX = null;
+    startAuto();
+  });
+
+  const box = document.getElementById('dishSliderBox');
+  if (box) {
+    box.addEventListener('mouseenter', stopAuto);
+    box.addEventListener('mouseleave', startAuto);
+  }
+
+  render(0);
+  startAuto();
+})();
+</script>
 {% endblock %}
