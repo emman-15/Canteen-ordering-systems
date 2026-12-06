@@ -4,92 +4,62 @@
 {% block content %}
 <div class="row align-items-center mb-4">
   <div class="col-md-8">
-    <h2 class="fw-bold mb-1">📊 Admin Operations Dashboard</h2>
+    <h2 class="fw-bold mb-1">Admin Operations Dashboard</h2>
     <p class="text-muted mb-0">Live monitoring for online orders, kitchen workflow, wallet top-up approvals, and revenue.</p>
   </div>
   <div class="col-md-4 text-md-end mt-2 mt-md-0">
     <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2 fs-6">
-      <i class="bi bi-circle-fill text-success me-1" style="font-size: 0.6rem;"></i> Live System Connected
+      Live System Connected
     </span>
   </div>
 </div>
 
 <!-- 5 Key Metric Cards -->
 <div class="row g-3 mb-4">
-  <!-- Revenue -->
   <div class="col-sm-6 col-lg">
     <div class="card shadow-sm border-0 h-100">
       <div class="card-body">
-        <div class="d-flex justify-content-between align-items-center mb-2">
-          <span class="text-muted small fw-semibold text-uppercase">Revenue</span>
-          <div class="bg-success-subtle text-success rounded-circle p-2 d-inline-flex">
-            <i class="bi bi-cash-coin fs-5"></i>
-          </div>
-        </div>
+        <div class="text-muted small fw-semibold text-uppercase mb-2">Revenue</div>
         <h3 class="fw-bold mb-0 text-success">₱{{ '%.2f'|format(revenue) }}</h3>
         <small class="text-muted">Total valid sales</small>
       </div>
     </div>
   </div>
 
-  <!-- Total Orders -->
   <div class="col-sm-6 col-lg">
     <div class="card shadow-sm border-0 h-100">
       <div class="card-body">
-        <div class="d-flex justify-content-between align-items-center mb-2">
-          <span class="text-muted small fw-semibold text-uppercase">Total Orders</span>
-          <div class="bg-primary-subtle text-primary rounded-circle p-2 d-inline-flex">
-            <i class="bi bi-box-seam fs-5"></i>
-          </div>
-        </div>
+        <div class="text-muted small fw-semibold text-uppercase mb-2">Total Orders</div>
         <h3 class="fw-bold mb-0 text-primary">{{ total_orders }}</h3>
         <small class="text-muted">Placed via online tray</small>
       </div>
     </div>
   </div>
 
-  <!-- Kitchen Queue -->
   <div class="col-sm-6 col-lg">
     <div class="card shadow-sm border-0 h-100">
       <div class="card-body">
-        <div class="d-flex justify-content-between align-items-center mb-2">
-          <span class="text-muted small fw-semibold text-uppercase">Kitchen Queue</span>
-          <div class="bg-warning-subtle text-warning rounded-circle p-2 d-inline-flex">
-            <i class="bi bi-fire fs-5"></i>
-          </div>
-        </div>
+        <div class="text-muted small fw-semibold text-uppercase mb-2">Kitchen Queue</div>
         <h3 class="fw-bold mb-0 text-warning">{{ pending_orders }}</h3>
-        <small class="text-muted">Pending / Cooking</small>
+        <small class="text-muted">Pending / Preparing</small>
       </div>
     </div>
   </div>
 
-  <!-- Pending Top-Ups -->
   <div class="col-sm-6 col-lg">
     <div class="card shadow-sm border-0 h-100">
       <div class="card-body">
-        <div class="d-flex justify-content-between align-items-center mb-2">
-          <span class="text-muted small fw-semibold text-uppercase">Pending Top-Ups</span>
-          <div class="bg-info-subtle text-info rounded-circle p-2 d-inline-flex">
-            <i class="bi bi-wallet2 fs-5"></i>
-          </div>
-        </div>
+        <div class="text-muted small fw-semibold text-uppercase mb-2">Pending Top-Ups</div>
         <h3 class="fw-bold mb-0 text-info">{{ pending_topups }}</h3>
         <small class="text-muted">₱{{ '%.2f'|format(total_topup_amount) }} approved ({{ total_topups }} total)</small>
       </div>
     </div>
   </div>
 
-  <!-- Students -->
   <div class="col-sm-6 col-lg">
     <div class="card shadow-sm border-0 h-100">
       <div class="card-body">
-        <div class="d-flex justify-content-between align-items-center mb-2">
-          <span class="text-muted small fw-semibold text-uppercase">Students</span>
-          <div class="bg-secondary-subtle text-secondary rounded-circle p-2 d-inline-flex">
-            <i class="bi bi-people fs-5"></i>
-          </div>
-        </div>
+        <div class="text-muted small fw-semibold text-uppercase mb-2">Students</div>
         <h3 class="fw-bold mb-0 text-dark">{{ total_users }}</h3>
         <small class="text-muted">Registered accounts</small>
       </div>
@@ -99,11 +69,11 @@
 
 <!-- Split Tables Section -->
 <div class="row g-4">
-  <!-- Recent Online Orders -->
+  <!-- Active Online Orders -->
   <div class="col-lg-6">
     <div class="card shadow-sm border-0 h-100">
       <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
-        <h5 class="mb-0 fw-bold"><i class="bi bi-receipt me-2 text-success"></i>Active Online Orders</h5>
+        <h5 class="mb-0 fw-bold">Active Online Orders</h5>
         <div class="d-flex gap-2">
           <a href="{{ url_for('admin_orders', tab='history') }}" class="btn btn-outline-secondary btn-sm">History</a>
           <a href="{{ url_for('admin_orders') }}" class="btn btn-outline-success btn-sm">Manage Orders</a>
@@ -132,7 +102,7 @@
                   </td>
                   <td>
                     <span class="badge {% if o.order_type == 'delivery' %}bg-primary-subtle text-primary{% else %}bg-success-subtle text-success{% endif %}">
-                      {{ '🛵 Deliv' if o.order_type == 'delivery' else '🥡 Pick' }}
+                      {{ 'Delivery' if o.order_type == 'delivery' else 'Pickup' }}
                     </span>
                   </td>
                   <td class="fw-bold text-success">₱{{ '%.2f'|format(o.total) }}</td>
@@ -140,16 +110,21 @@
                     <span class="badge badge-status badge-{{ o.status }}">{{ o.status }}</span>
                   </td>
                   <td class="pe-3 text-end">
-                    <form method="POST" action="{{ url_for('admin_order_status', order_id=o.id) }}" class="d-inline-flex gap-1">
-                      {% if o.status == 'pending' %}
-                        <button type="submit" name="status" value="preparing" class="btn btn-xs btn-primary py-0 px-2" style="font-size:0.74rem;" title="Prepare">▶</button>
-                        <button type="submit" name="status" value="ready" class="btn btn-xs btn-success py-0 px-2" style="font-size:0.74rem;" title="Ready">Ready</button>
-                      {% elif o.status == 'preparing' %}
-                        <button type="submit" name="status" value="ready" class="btn btn-xs btn-success py-0 px-2" style="font-size:0.74rem;">Ready</button>
-                      {% elif o.status == 'ready' %}
-                        <button type="submit" name="status" value="completed" class="btn btn-xs btn-success py-0 px-2" style="font-size:0.74rem;">Complete</button>
-                      {% endif %}
-                    </form>
+                    <div class="d-inline-flex gap-1">
+                      <form method="POST" action="{{ url_for('admin_order_status', order_id=o.id) }}" class="d-inline-flex gap-1">
+                        {% if o.status == 'pending' %}
+                          <button type="submit" name="status" value="preparing" class="btn btn-xs btn-primary py-0 px-2" style="font-size:0.74rem;">Prepare</button>
+                          <button type="submit" name="status" value="ready" class="btn btn-xs btn-success py-0 px-2" style="font-size:0.74rem;">Ready</button>
+                        {% elif o.status == 'preparing' %}
+                          <button type="submit" name="status" value="ready" class="btn btn-xs btn-success py-0 px-2" style="font-size:0.74rem;">Ready</button>
+                        {% elif o.status == 'ready' %}
+                          <button type="submit" name="status" value="completed" class="btn btn-xs btn-success py-0 px-2" style="font-size:0.74rem;">Complete</button>
+                        {% endif %}
+                      </form>
+                      <form method="POST" action="{{ url_for('admin_order_status', order_id=o.id) }}" onsubmit="return confirm('Cancel Order #{{ o.id }}?');">
+                        <button type="submit" name="status" value="cancelled" class="btn btn-xs btn-outline-danger py-0 px-2" style="font-size:0.74rem;">Cancel</button>
+                      </form>
+                    </div>
                   </td>
                 </tr>
               {% else %}
@@ -164,11 +139,11 @@
     </div>
   </div>
 
-  <!-- Recent Wallet Top-Up Requests -->
+  <!-- Pending Wallet Top-Up Requests -->
   <div class="col-lg-6">
     <div class="card shadow-sm border-0 h-100">
       <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
-        <h5 class="mb-0 fw-bold"><i class="bi bi-wallet2 me-2 text-info"></i>Pending Wallet Top-Ups</h5>
+        <h5 class="mb-0 fw-bold">Pending Wallet Top-Ups</h5>
         <div class="d-flex gap-2">
           <a href="{{ url_for('admin_topups', tab='history') }}" class="btn btn-outline-secondary btn-sm">History</a>
           <a href="{{ url_for('admin_topups') }}" class="btn btn-outline-primary btn-sm">Manage All</a>
@@ -202,36 +177,22 @@
                   </td>
                   <td class="fw-bold text-success">₱{{ '%.2f'|format(tx.amount) }}</td>
                   <td>
-                    {% if tx.status == 'approved' %}
-                      <span class="badge bg-success-subtle text-success">Approved</span>
-                    {% elif tx.status == 'rejected' %}
-                      <span class="badge bg-danger-subtle text-danger">Rejected</span>
-                    {% else %}
-                      <span class="badge bg-warning-subtle text-warning-emphasis">Pending</span>
-                    {% endif %}
+                    <span class="badge bg-warning-subtle text-warning-emphasis">Pending</span>
                   </td>
                   <td class="pe-3 text-end">
-                    {% if tx.status == 'pending' %}
-                      <div class="d-inline-flex gap-1">
-                        <form method="POST" action="{{ url_for('admin_topup_approve', tx_id=tx.id) }}">
-                          <button type="submit" class="btn btn-sm btn-success" title="Approve">
-                            <i class="bi bi-check-lg"></i>
-                          </button>
-                        </form>
-                        <form method="POST" action="{{ url_for('admin_topup_reject', tx_id=tx.id) }}">
-                          <button type="submit" class="btn btn-sm btn-outline-danger" title="Reject">
-                            <i class="bi bi-x-lg"></i>
-                          </button>
-                        </form>
-                      </div>
-                    {% else %}
-                      <span class="small text-muted">{{ tx.created_at[:10] }}</span>
-                    {% endif %}
+                    <div class="d-inline-flex gap-1">
+                      <form method="POST" action="{{ url_for('admin_topup_approve', tx_id=tx.id) }}">
+                        <button type="submit" class="btn btn-sm btn-success">Approve</button>
+                      </form>
+                      <form method="POST" action="{{ url_for('admin_topup_reject', tx_id=tx.id) }}">
+                        <button type="submit" class="btn btn-sm btn-outline-danger">Reject</button>
+                      </form>
+                    </div>
                   </td>
                 </tr>
               {% else %}
                 <tr>
-                  <td colspan="5" class="text-center py-4 text-muted">No wallet top-up requests recorded yet.</td>
+                  <td colspan="5" class="text-center py-4 text-muted">No pending wallet top-up requests right now.</td>
                 </tr>
               {% endfor %}
             </tbody>
