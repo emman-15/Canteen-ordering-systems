@@ -1,0 +1,267 @@
+{% extends 'base.html' %}
+{% block title %}Cook-to-Order Requests - CMDI Canteen Portal{% endblock %}
+
+{% block content %}
+<div class="row mb-4 align-items-center">
+  <div class="col-md-8">
+    <h2 class="fw-bold mb-1">Cook-to-Order Requests</h2>
+    <p class="text-muted mb-0">Request a custom dish or special freshly cooked meal. Once the kitchen sets the price quote, pay cashlessly via Wallet, Xendit (GCash / Maya / K2C), or Cash.</p>
+  </div>
+  <div class="col-md-4 text-md-end mt-2 mt-md-0">
+    <a href="{{ url_for('menu') }}" class="btn btn-outline-secondary fw-semibold">Back to Menu</a>
+  </div>
+</div>
+
+<div class="row g-4">
+  <!-- Left Column: Submit Custom Cook-to-Order Form -->
+  <div class="col-lg-5">
+    <div class="card shadow-sm border-0">
+      <div class="card-header py-3 text-white" style="background: linear-gradient(135deg, #003087, #0057A8);">
+        <h5 class="mb-0 fw-bold">Request a Custom Meal</h5>
+      </div>
+      <div class="card-body p-4">
+        <form method="POST" action="{{ url_for('cook_to_order') }}">
+          <div class="mb-3">
+            <label for="customDishInput" class="form-label fw-bold">1. Dish / Meal to Cook <span class="text-danger">*</span></label>
+            <input type="text" id="customDishInput" name="dish_name" class="form-control" maxlength="150" required
+                   placeholder="e.g. Garlic Butter Chicken, Stir-Fried Noodles, Grilled Pork">
+          </div>
+
+          <div class="row g-2 mb-3">
+            <div class="col-5">
+              <label for="customServingsInput" class="form-label fw-bold">2. Servings / Pax</label>
+              <input type="number" id="customServingsInput" name="servings" class="form-control" value="1" min="1" max="50" required>
+            </div>
+            <div class="col-7">
+              <label for="customTimeInput" class="form-label fw-bold">3. Preferred Time</label>
+              <input type="text" id="customTimeInput" name="preferred_time" class="form-control" value="ASAP" maxlength="60" required>
+            </div>
+          </div>
+
+          <div class="d-flex flex-wrap gap-1 mb-3">
+            {% for slot in ['ASAP', '10:00 AM Break', '12:00 PM Lunch', '3:00 PM Break'] %}
+              <button type="button" class="btn btn-outline-success btn-sm rounded-pill px-2 py-0" style="font-size:0.74rem;"
+                      onclick="document.getElementById('customTimeInput').value='{{ slot }}'">{{ slot }}</button>
+            {% endfor %}
+          </div>
+
+          <div class="mb-3">
+            <label for="customStyleInput" class="form-label fw-bold">4. Cooking Preferences / Ingredients</label>
+            <div class="d-flex flex-wrap gap-1 mb-2">
+              {% for tag in ['Freshly Cooked', 'Less Oil', 'Extra Spicy', 'Less Salt', 'No Pork', 'Separate Sauce'] %}
+                <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-2 py-0" style="font-size:0.72rem;"
+                        onclick="addCookStyle('{{ tag }}')">+ {{ tag }}</button>
+              {% endfor %}
+            </div>
+            <textarea id="customStyleInput" name="cooking_style" rows="3" class="form-control"
+                      placeholder="Specify how you want it cooked (e.g. well-done, no onions, mild spice, extra rice)."></textarea>
+          </div>
+
+          <div class="mb-3">
+            <label class="form-label fw-bold">5. Service Type</label>
+            <div class="row g-2">
+              <div class="col-6">
+                <input type="radio" class="btn-check" name="order_type" id="customPickup" value="pickup" checked onchange="toggleCustomDelivery()">
+                <label class="btn btn-outline-success w-100 fw-semibold" for="customPickup">Takeout / Pickup</label>
+              </div>
+              <div class="col-6">
+                <input type="radio" class="btn-check" name="order_type" id="customDelivery" value="delivery" onchange="toggleCustomDelivery()">
+                <label class="btn btn-outline-success w-100 fw-semibold" for="customDelivery">Delivery</label>
+              </div>
+            </div>
+          </div>
+
+          <div class="mb-3 d-none" id="customDeliveryBox">
+            <label for="customLocInput" class="form-label fw-bold text-primary">Delivery Location / Room <span class="text-danger">*</span></label>
+            <input type="text" id="customLocInput" name="delivery_location" class="form-control" placeholder="e.g. Room 204, Admin Office, Library">
+          </div>
+
+          <button type="submit" class="btn btn-success btn-lg w-100 fw-bold shadow-sm">Submit Cook Request</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right Column: Student's Cook-to-Order Requests -->
+  <div class="col-lg-7">
+    <ul class="nav nav-pills gap-2 mb-3">
+      <li class="nav-item">
+        <a class="nav-link fw-semibold {{ 'active bg-success text-white' if active_tab == 'active' else 'bg-white border text-secondary' }}"
+           href="{{ url_for('cook_to_order', tab='active') }}">
+          Active Requests <span class="badge ms-1 {{ 'bg-light text-success' if active_tab == 'active' else 'bg-success-subtle text-success' }}">{{ active_count }}</span>
+        </a>
+      </li>
+      <li class="nav-item">
+        <a class="nav-link fw-semibold {{ 'active bg-primary text-white' if active_tab == 'history' else 'bg-white border text-secondary' }}"
+           href="{{ url_for('cook_to_order', tab='history') }}">
+          History <span class="badge ms-1 {{ 'bg-light text-primary' if active_tab == 'history' else 'bg-secondary-subtle text-secondary' }}">{{ history_count }}</span>
+        </a>
+      </li>
+    </ul>
+
+    {% if requests_list %}
+      <div class="d-flex flex-column gap-3">
+        {% for pr in requests_list %}
+          <div class="card shadow-sm border-0">
+            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+              <div>
+                <span class="fw-bold fs-5">Cook-to-Order #{{ pr.id }} &mdash; {{ pr.dish_name }}</span>
+                <span class="badge bg-info-subtle text-info border border-info-subtle ms-2">{{ pr.servings }} pax</span>
+              </div>
+              <span class="badge badge-status badge-{{ 'pending' if pr.status == 'requested' else ('preparing' if pr.status in ('quoted', 'cooking') else ('cancelled' if pr.status in ('declined', 'cancelled') else pr.status)) }}">
+                {{ pr.status|upper }}
+              </span>
+            </div>
+
+            <div class="card-body">
+              {% if pr.status not in ('declined', 'cancelled') %}
+                <div class="order-stepper mb-3">
+                  <div class="step-item {% if pr.status in ('requested', 'quoted', 'cooking', 'ready', 'completed') %}active{% endif %}">
+                    <div class="step-dot">1</div>
+                    <div class="step-label">Requested</div>
+                  </div>
+                  <div class="step-item {% if pr.status in ('quoted', 'cooking', 'ready', 'completed') %}active{% endif %}">
+                    <div class="step-dot">2</div>
+                    <div class="step-label">Quoted</div>
+                  </div>
+                  <div class="step-item {% if pr.status in ('cooking', 'ready', 'completed') %}active{% endif %}">
+                    <div class="step-dot">3</div>
+                    <div class="step-label">Cooking</div>
+                  </div>
+                  <div class="step-item {% if pr.status in ('ready', 'completed') %}active{% endif %}">
+                    <div class="step-dot">4</div>
+                    <div class="step-label">Ready / Done</div>
+                  </div>
+                </div>
+              {% endif %}
+
+              <div class="bg-light p-3 rounded-3 small mb-3">
+                <div class="row g-2">
+                  <div class="col-6">
+                    <span class="text-muted d-block">Service &amp; Time:</span>
+                    <strong>{{ 'Delivery' if pr.order_type == 'delivery' else 'Takeout / Pickup' }} &bull; {{ pr.preferred_time }}</strong>
+                    {% if pr.order_type == 'delivery' and pr.delivery_location %}
+                      <div class="text-muted">{{ pr.delivery_location }}</div>
+                    {% endif %}
+                  </div>
+                  <div class="col-6">
+                    <span class="text-muted d-block">Quoted Price &amp; Payment:</span>
+                    {% if (pr.quoted_price or 0) > 0 %}
+                      <strong class="text-success fs-6">₱{{ '%.2f'|format(pr.quoted_price) }}</strong>
+                      <span class="badge ms-1 {% if pr.payment_status == 'paid' %}bg-success-subtle text-success{% elif pr.payment_status == 'refunded' %}bg-danger-subtle text-danger{% else %}bg-warning-subtle text-warning-emphasis{% endif %}">
+                        {{ pr.payment_method|upper }} &bull; {{ pr.payment_status.replace('_', ' ')|title }}
+                      </span>
+                      {% if pr.payment_reference %}
+                        <div class="font-monospace text-muted mt-1">Ref: {{ pr.payment_reference }}</div>
+                      {% endif %}
+                    {% else %}
+                      <span class="text-muted fst-italic">Waiting for kitchen price quote...</span>
+                    {% endif %}
+                  </div>
+                  {% if pr.cooking_style %}
+                    <div class="col-12 border-top pt-2">
+                      <span class="text-muted">Cooking Request:</span> <em>"{{ pr.cooking_style }}"</em>
+                    </div>
+                  {% endif %}
+                  {% if pr.admin_note %}
+                    <div class="col-12 border-top pt-2">
+                      <span class="text-muted">Kitchen Note:</span> <strong>{{ pr.admin_note }}</strong>
+                    </div>
+                  {% endif %}
+                </div>
+              </div>
+
+              {% if pr.proof_of_delivery and is_image_src(pr.proof_of_delivery) %}
+                <div class="p-3 rounded-3 border bg-success-subtle bg-opacity-25 mb-3">
+                  <div class="fw-bold small text-success mb-2">Proof of Delivery</div>
+                  <div class="d-flex align-items-center gap-3">
+                    <a href="{{ pr.proof_of_delivery }}" target="_blank">
+                      <img src="{{ pr.proof_of_delivery }}" alt="Delivery Proof #{{ pr.id }}" class="rounded-3 border bg-white" style="width:78px;height:78px;object-fit:cover;">
+                    </a>
+                    <div class="small">
+                      <div class="fw-semibold">{{ pr.proof_note or 'Delivered to customer.' }}</div>
+                      <a href="{{ pr.proof_of_delivery }}" target="_blank" class="text-decoration-none fw-semibold">Open full photo</a>
+                    </div>
+                  </div>
+                </div>
+              {% endif %}
+
+              {% if (pr.quoted_price or 0) > 0 and pr.payment_status != 'paid' and pr.payment_status != 'refunded' and pr.status not in ('declined', 'cancelled') %}
+                <form method="POST" action="{{ url_for('cook_to_order_pay', req_id=pr.id) }}" class="p-3 border rounded-3 bg-white mb-2">
+                  <div class="fw-bold small mb-2" style="color: var(--cmdi-blue);">Pay Quoted Amount (₱{{ '%.2f'|format(pr.quoted_price) }})</div>
+                  <div class="row g-2 align-items-center">
+                    <div class="col-md-5">
+                      <select name="payment_method" class="form-select form-select-sm custom-pay-select" data-target="refWrap{{ pr.id }}" onchange="toggleCustomPayRef(this)">
+                        <option value="wallet">CMDI Wallet (₱{{ '%.2f'|format(current_user.wallet_balance) }})</option>
+                        <option value="k2c">{% if active_gateway == 'xendit' %}konek2CARD (K2C) (via Xendit){% else %}konek2CARD (K2C) (Ref #){% endif %}</option>
+                        <option value="gcash">{% if gateway_enabled %}GCash (via {{ gateway_label }}){% else %}GCash (Ref #){% endif %}</option>
+                        <option value="maya">{% if gateway_enabled %}Maya (via {{ gateway_label }}){% else %}Maya (Ref #){% endif %}</option>
+                        <option value="cash">Cash on Pickup / Delivery</option>
+                      </select>
+                    </div>
+                    <div class="col-md-4 d-none" id="refWrap{{ pr.id }}">
+                      <input type="text" name="payment_reference" class="form-control form-control-sm" placeholder="Enter Reference #">
+                    </div>
+                    <div class="col-md-3">
+                      <button type="submit" class="btn btn-sm btn-success w-100 fw-semibold">Confirm &amp; Pay</button>
+                    </div>
+                  </div>
+                </form>
+              {% endif %}
+
+              {% if pr.status in ('requested', 'quoted') %}
+                <div class="text-end mt-2">
+                  <form method="POST" action="{{ url_for('cook_to_order_cancel', req_id=pr.id) }}" class="d-inline" onsubmit="return confirm('Cancel Cook-to-Order Request #{{ pr.id }}?');">
+                    <button type="submit" class="btn btn-sm btn-outline-danger">Cancel Request</button>
+                  </form>
+                </div>
+              {% endif %}
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="card p-5 text-center shadow-sm border-0">
+        <h5 class="fw-bold mb-1">No {{ active_tab }} cook-to-order requests</h5>
+        <p class="text-muted small mb-0">Submit a custom meal request on the left whenever you want something cooked fresh to order.</p>
+      </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const CUSTOM_GW_ENABLED = {{ 'true' if gateway_enabled else 'false' }};
+const CUSTOM_XENDIT_ACTIVE = {{ 'true' if active_gateway == 'xendit' else 'false' }};
+function addCookStyle(tag) {
+  const inp = document.getElementById('customStyleInput');
+  if (!inp) return;
+  const cur = inp.value.trim();
+  if (!cur.toLowerCase().includes(tag.toLowerCase())) {
+    inp.value = cur ? (cur + ', ' + tag) : tag;
+  }
+}
+function toggleCustomDelivery() {
+  const isDeliv = document.getElementById('customDelivery').checked;
+  const box = document.getElementById('customDeliveryBox');
+  const loc = document.getElementById('customLocInput');
+  if (box && loc) {
+    box.classList.toggle('d-none', !isDeliv);
+    loc.required = isDeliv;
+  }
+}
+function toggleCustomPayRef(sel) {
+  const wrap = document.getElementById(sel.dataset.target);
+  if (!wrap) return;
+  const val = sel.value;
+  const k2cManual = (val === 'k2c' && !CUSTOM_XENDIT_ACTIVE);
+  const ewManual = ((val === 'gcash' || val === 'maya') && !CUSTOM_GW_ENABLED);
+  const showRef = k2cManual || ewManual;
+  wrap.classList.toggle('d-none', !showRef);
+  const inp = wrap.querySelector('input');
+  if (inp) inp.required = showRef;
+}
+document.addEventListener('DOMContentLoaded', toggleCustomDelivery);
+</script>
+{% endblock %}
