@@ -93,6 +93,9 @@
                 <span class="badge {% if order.order_type == 'delivery' %}bg-primary-subtle text-primary border border-primary-subtle{% else %}bg-success-subtle text-success border border-success-subtle{% endif %}">
                   {{ 'Delivery' if order.order_type == 'delivery' else 'Takeout / Pickup' }}
                 </span>
+                {% if order.cook_to_order %}
+                  <div class="mt-1"><span class="badge bg-warning text-dark">Cook-to-Order</span></div>
+                {% endif %}
                 {% if order.order_type == 'delivery' and order.delivery_location %}
                   <div class="small text-muted mt-1">{{ order.delivery_location }}</div>
                 {% endif %}
