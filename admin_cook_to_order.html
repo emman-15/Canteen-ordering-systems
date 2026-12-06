@@ -122,11 +122,13 @@
                         <button type="submit" name="status" value="completed" class="btn btn-sm btn-success fw-semibold">Complete</button>
                       {% endif %}
                     </form>
-                    <form method="POST" action="{{ url_for('admin_cook_to_order_status', req_id=pr.id) }}" onsubmit="return confirm('Decline/Cancel Cook-to-Order #{{ pr.id }}?');">
-                      <button type="submit" name="status" value="declined" class="btn btn-sm btn-outline-danger">Decline</button>
-                    </form>
+                    {% if pr.status in ('requested', 'quoted', 'cooking') %}
+                      <form method="POST" action="{{ url_for('admin_cook_to_order_status', req_id=pr.id) }}" onsubmit="return confirm('Decline/Cancel Cook-to-Order #{{ pr.id }}?');">
+                        <button type="submit" name="status" value="declined" class="btn btn-sm btn-outline-danger">Decline</button>
+                      </form>
+                    {% endif %}
                   </div>
-                  {% if pr.status in ('cooking', 'ready') or pr.order_type == 'delivery' %}
+                  {% if not pr.proof_of_delivery %}
                     <form method="POST" action="{{ url_for('admin_cook_to_order_proof', req_id=pr.id) }}" enctype="multipart/form-data" class="mt-2 p-2 rounded border bg-light text-start proof-upload-form" style="max-width:250px;margin-left:auto;">
                       <input type="hidden" name="image_data" class="proof-data-input">
                       <label class="form-label mb-1 fw-semibold" style="font-size:0.72rem;">Proof of Delivery Photo</label>
