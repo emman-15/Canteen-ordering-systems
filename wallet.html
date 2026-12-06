@@ -1,11 +1,11 @@
-﻿{% extends 'base.html' %}
+{% extends 'base.html' %}
 {% block title %}Cashless Wallet - CMDI Canteen Portal{% endblock %}
 
 {% block content %}
 <div class="row mb-4 align-items-center">
   <div class="col-md-8">
     <h2 class="fw-bold mb-1">Cashless Student Wallet</h2>
-    <p class="text-muted mb-0">Add funds instantly with GCash/Maya or submit a Cash counter top-up request.</p>
+    <p class="text-muted mb-0">Add funds with GCash, Maya, konek2CARD (K2C), or submit a Cash counter top-up request.</p>
   </div>
   {% if cart_count > 0 %}
     <div class="col-md-4 text-md-end mt-2 mt-md-0">
@@ -44,14 +44,14 @@
 
     <div class="card border-0 bg-light p-3 rounded-3 shadow-sm">
       {% if gateway_enabled %}
-        <h6 class="fw-bold mb-1">Automatic {{ gateway_label }} Checkout ({{ 'Test Mode' if gateway_mode == 'test' else 'Live' }})</h6>
+        <h6 class="fw-bold mb-1">Automatic {{ gateway_label }} &amp; konek2CARD (K2C)</h6>
         <p class="small text-muted mb-0">
-          Select <strong>GCash</strong> or <strong>Maya</strong> and submit your amount{% if active_gateway == 'paymongo' %} (minimum ₱20.00){% endif %}. You will be redirected to {{ gateway_label }} Checkout, and your wallet will be credited automatically once paid — no Reference # required. For Cash top-ups, pay at the Canteen Counter.
+          Select <strong>GCash</strong> or <strong>Maya</strong> for {{ gateway_label }} Checkout, choose <strong>konek2CARD (K2C)</strong> with your K2C Reference #, or select <strong>Cash</strong> to pay at the Canteen Counter.
         </p>
       {% else %}
-        <h6 class="fw-bold mb-1">Instant GCash &amp; Maya Credit</h6>
+        <h6 class="fw-bold mb-1">Instant GCash, Maya &amp; konek2CARD (K2C) Credit</h6>
         <p class="small text-muted mb-0">
-          Scan the Canteen GCash or Maya QR code and enter your Reference Number for instant automatic wallet credit. For Cash top-ups, no Reference Number is needed — just pay at the Canteen Counter.
+          Scan the Canteen GCash, Maya, or konek2CARD (K2C) QR code and enter your Reference Number for automatic wallet credit. For Cash top-ups, pay at the Canteen Counter.
         </p>
       {% endif %}
     </div>
@@ -68,21 +68,26 @@
           <div class="mb-3">
             <label class="form-label fw-bold">1. Select Payment Method</label>
             <div class="row g-2">
-              <div class="col-4">
+              <div class="col-6 col-sm-3">
                 <input type="radio" class="btn-check" name="provider" id="provGcash" value="GCash" checked onchange="toggleWalletQR()">
                 <label class="btn btn-outline-primary w-100 py-2 fw-bold" for="provGcash">GCash</label>
               </div>
-              <div class="col-4">
+              <div class="col-6 col-sm-3">
                 <input type="radio" class="btn-check" name="provider" id="provMaya" value="Maya" onchange="toggleWalletQR()">
                 <label class="btn btn-outline-info w-100 py-2 fw-bold" for="provMaya">Maya</label>
               </div>
-              <div class="col-4">
+              <div class="col-6 col-sm-3">
+                <input type="radio" class="btn-check" name="provider" id="provK2c" value="konek2CARD (K2C)" onchange="toggleWalletQR()">
+                <label class="btn btn-outline-warning w-100 py-2 fw-bold" for="provK2c">K2C</label>
+              </div>
+              <div class="col-6 col-sm-3">
                 <input type="radio" class="btn-check" name="provider" id="provCash" value="Cash" onchange="toggleWalletQR()">
                 <label class="btn btn-outline-success w-100 py-2 fw-bold" for="provCash">Cash</label>
               </div>
             </div>
           </div>
 
+          {% set k2c_ps = payment_settings.get('k2c') %}
           {% if gateway_enabled %}
             <div id="walletPaymongoBox" class="p-3 mb-3 rounded-3 border bg-light text-center">
               <div class="fw-bold small mb-1" style="color:var(--cmdi-blue);">{{ gateway_label }} Secure Checkout</div>
@@ -121,6 +126,19 @@
               {% endif %}
             </div>
           {% endif %}
+
+          <div id="walletQrK2c" class="p-3 mb-3 rounded-3 border bg-light text-center d-none">
+            <div class="fw-bold small mb-2 text-success">Pay via konek2CARD (K2C)</div>
+            {% if k2c_ps and is_image_src(k2c_ps.qr_image) %}
+              <img src="{{ k2c_ps.qr_image }}" alt="Canteen konek2CARD K2C QR" class="rounded-3 border bg-white mb-2" style="max-width:190px;max-height:190px;object-fit:contain;">
+            {% endif %}
+            <div class="small fw-semibold">{{ k2c_ps.account_name if k2c_ps else 'CMDI Canteen (konek2CARD)' }}</div>
+            {% if k2c_ps and k2c_ps.account_number %}
+              <div class="font-monospace fw-bold text-success">{{ k2c_ps.account_number }}</div>
+            {% elif not (k2c_ps and is_image_src(k2c_ps.qr_image)) %}
+              <div class="small text-muted">Transfer using your konek2CARD (K2C) app, then enter your K2C Reference Number below.</div>
+            {% endif %}
+          </div>
 
           <div id="walletCashNote" class="p-3 mb-3 rounded-3 border bg-light text-center small text-muted d-none">
             Hand your cash payment to the Canteen Counter. No reference number is required for Cash top-ups.
@@ -234,19 +252,21 @@ function setAmount(val) {
 function toggleWalletQR() {
   const isGcash = document.getElementById('provGcash').checked;
   const isMaya = document.getElementById('provMaya').checked;
-  const isCash = !isGcash && !isMaya;
+  const isK2c = document.getElementById('provK2c').checked;
+  const isCash = document.getElementById('provCash').checked;
   const pmBox = document.getElementById('walletPaymongoBox');
-  if (pmBox) pmBox.classList.toggle('d-none', isCash);
+  if (pmBox) pmBox.classList.toggle('d-none', isCash || isK2c);
   document.getElementById('walletQrGcash').classList.toggle('d-none', !isGcash || GATEWAY_ENABLED);
   document.getElementById('walletQrMaya').classList.toggle('d-none', !isMaya || GATEWAY_ENABLED);
+  document.getElementById('walletQrK2c').classList.toggle('d-none', !isK2c);
   document.getElementById('walletCashNote').classList.toggle('d-none', !isCash);
   const refGroup = document.getElementById('walletRefGroup');
   const refInput = document.getElementById('referenceInput');
   if (refGroup && refInput) {
-    const hideRef = isCash || GATEWAY_ENABLED;
-    refGroup.classList.toggle('d-none', hideRef);
-    refInput.required = !hideRef;
-    if (hideRef) refInput.value = '';
+    const needsManualRef = isK2c || (!isCash && !GATEWAY_ENABLED);
+    refGroup.classList.toggle('d-none', !needsManualRef);
+    refInput.required = needsManualRef;
+    if (!needsManualRef) refInput.value = '';
   }
 }
 document.addEventListener('DOMContentLoaded', toggleWalletQR);
