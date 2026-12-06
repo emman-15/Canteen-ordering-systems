@@ -5,7 +5,7 @@
 <div class="row mb-4 align-items-center">
   <div class="col-md-8">
     <h2 class="fw-bold mb-1">Cook-to-Order Requests</h2>
-    <p class="text-muted mb-0">Request a custom dish or special freshly cooked meal. Once the kitchen sets the price quote, pay cashlessly via Wallet, Xendit (GCash / Maya / K2C), or Cash.</p>
+    <p class="text-muted mb-0">Request a custom dish or special freshly cooked meal. Once the kitchen sets the price quote, pay cashlessly via Wallet, {{ gateway_label if gateway_enabled else 'GCash / Maya' }}, or Cash.</p>
   </div>
   <div class="col-md-4 text-md-end mt-2 mt-md-0">
     <a href="{{ url_for('menu') }}" class="btn btn-outline-secondary fw-semibold">Back to Menu</a>
@@ -193,7 +193,6 @@
                     <div class="col-md-5">
                       <select name="payment_method" class="form-select form-select-sm custom-pay-select" data-target="refWrap{{ pr.id }}" onchange="toggleCustomPayRef(this)">
                         <option value="wallet">CMDI Wallet (₱{{ '%.2f'|format(current_user.wallet_balance) }})</option>
-                        <option value="k2c">{% if active_gateway == 'xendit' %}konek2CARD (K2C) (via Xendit){% else %}konek2CARD (K2C) (Ref #){% endif %}</option>
                         <option value="gcash">{% if gateway_enabled %}GCash (via {{ gateway_label }}){% else %}GCash (Ref #){% endif %}</option>
                         <option value="maya">{% if gateway_enabled %}Maya (via {{ gateway_label }}){% else %}Maya (Ref #){% endif %}</option>
                         <option value="cash">Cash on Pickup / Delivery</option>
@@ -233,7 +232,6 @@
 {% block scripts %}
 <script>
 const CUSTOM_GW_ENABLED = {{ 'true' if gateway_enabled else 'false' }};
-const CUSTOM_XENDIT_ACTIVE = {{ 'true' if active_gateway == 'xendit' else 'false' }};
 function addCookStyle(tag) {
   const inp = document.getElementById('customStyleInput');
   if (!inp) return;
@@ -255,9 +253,7 @@ function toggleCustomPayRef(sel) {
   const wrap = document.getElementById(sel.dataset.target);
   if (!wrap) return;
   const val = sel.value;
-  const k2cManual = (val === 'k2c' && !CUSTOM_XENDIT_ACTIVE);
-  const ewManual = ((val === 'gcash' || val === 'maya') && !CUSTOM_GW_ENABLED);
-  const showRef = k2cManual || ewManual;
+  const showRef = (val === 'gcash' || val === 'maya') && !CUSTOM_GW_ENABLED;
   wrap.classList.toggle('d-none', !showRef);
   const inp = wrap.querySelector('input');
   if (inp) inp.required = showRef;
