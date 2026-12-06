@@ -4,13 +4,13 @@
 {% block content %}
 <div class="row mb-4 align-items-center">
   <div class="col-md-8">
-    <h2 class="fw-bold mb-1">💳 Cashless Student Wallet</h2>
+    <h2 class="fw-bold mb-1">Cashless Student Wallet</h2>
     <p class="text-muted mb-0">Add funds instantly with GCash/Maya or submit a Cash counter top-up request.</p>
   </div>
   {% if cart_count > 0 %}
     <div class="col-md-4 text-md-end mt-2 mt-md-0">
       <a href="{{ url_for('checkout') }}" class="btn btn-warning fw-bold shadow-sm">
-        <i class="bi bi-bag-check me-1"></i>Back to Checkout ({{ cart_count }})
+        Back to Checkout ({{ cart_count }})
       </a>
     </div>
   {% endif %}
@@ -24,8 +24,11 @@
         <div>
           <span class="text-white-50 text-uppercase small letter-spacing">Canteen Pay Card</span>
           <h5 class="fw-bold mb-0 text-white">{{ current_user.name }}</h5>
+          {% if current_user.school_id %}
+            <div class="text-white-50 small font-monospace">School ID: {{ current_user.school_id }}</div>
+          {% endif %}
         </div>
-        <i class="bi bi-wifi fs-2 text-white-50"></i>
+        <span class="badge bg-white text-dark fw-bold px-2 py-1">CMDI PAY</span>
       </div>
 
       <div class="my-4">
@@ -39,24 +42,18 @@
       </div>
     </div>
 
-    <!-- Quick Info Notice -->
     <div class="card border-0 bg-light p-3 rounded-3 shadow-sm">
-      <div class="d-flex gap-3 align-items-start">
-        <i class="bi bi-lightning-charge-fill text-success fs-3"></i>
-        <div>
-          {% if gateway_enabled %}
-            <h6 class="fw-bold mb-1">Automatic {{ gateway_label }} Checkout ({{ 'Test Mode' if gateway_mode == 'test' else 'Live' }})</h6>
-            <p class="small text-muted mb-0">
-              Select <strong>GCash</strong> or <strong>Maya</strong> and submit your amount{% if active_gateway == 'paymongo' %} (minimum ₱20.00){% endif %}. You will be redirected to {{ gateway_label }} Checkout, and your wallet will be credited automatically once paid — no Reference # required! For Cash top-ups, pay at the Canteen Counter.
-            </p>
-          {% else %}
-            <h6 class="fw-bold mb-1">Instant GCash &amp; Maya Credit</h6>
-            <p class="small text-muted mb-0">
-              Scan the Canteen GCash or Maya QR code and enter your Reference Number for instant automatic wallet credit. For Cash top-ups, no Reference Number is needed — just pay at the Canteen Counter.
-            </p>
-          {% endif %}
-        </div>
-      </div>
+      {% if gateway_enabled %}
+        <h6 class="fw-bold mb-1">Automatic {{ gateway_label }} Checkout ({{ 'Test Mode' if gateway_mode == 'test' else 'Live' }})</h6>
+        <p class="small text-muted mb-0">
+          Select <strong>GCash</strong> or <strong>Maya</strong> and submit your amount{% if active_gateway == 'paymongo' %} (minimum ₱20.00){% endif %}. You will be redirected to {{ gateway_label }} Checkout, and your wallet will be credited automatically once paid — no Reference # required. For Cash top-ups, pay at the Canteen Counter.
+        </p>
+      {% else %}
+        <h6 class="fw-bold mb-1">Instant GCash &amp; Maya Credit</h6>
+        <p class="small text-muted mb-0">
+          Scan the Canteen GCash or Maya QR code and enter your Reference Number for instant automatic wallet credit. For Cash top-ups, no Reference Number is needed — just pay at the Canteen Counter.
+        </p>
+      {% endif %}
     </div>
   </div>
 
@@ -64,51 +61,38 @@
   <div class="col-lg-6">
     <div class="card shadow-sm border-0">
       <div class="card-header bg-white py-3">
-        <h5 class="mb-0 fw-bold"><i class="bi bi-plus-circle text-success me-2"></i>Request Top-Up</h5>
+        <h5 class="mb-0 fw-bold">Request Top-Up</h5>
       </div>
       <div class="card-body p-4">
         <form method="POST" action="{{ url_for('wallet') }}">
-          <!-- Payment Method -->
           <div class="mb-3">
             <label class="form-label fw-bold">1. Select Payment Method</label>
             <div class="row g-2">
               <div class="col-4">
                 <input type="radio" class="btn-check" name="provider" id="provGcash" value="GCash" checked onchange="toggleWalletQR()">
-                <label class="btn btn-outline-primary w-100 py-2 d-flex flex-column align-items-center" for="provGcash">
-                  <i class="bi bi-phone fs-4 mb-1"></i>
-                  <span class="small fw-bold">GCash</span>
-                </label>
+                <label class="btn btn-outline-primary w-100 py-2 fw-bold" for="provGcash">GCash</label>
               </div>
               <div class="col-4">
                 <input type="radio" class="btn-check" name="provider" id="provMaya" value="Maya" onchange="toggleWalletQR()">
-                <label class="btn btn-outline-info w-100 py-2 d-flex flex-column align-items-center" for="provMaya">
-                  <i class="bi bi-credit-card fs-4 mb-1"></i>
-                  <span class="small fw-bold">Maya</span>
-                </label>
+                <label class="btn btn-outline-info w-100 py-2 fw-bold" for="provMaya">Maya</label>
               </div>
               <div class="col-4">
                 <input type="radio" class="btn-check" name="provider" id="provCash" value="Cash" onchange="toggleWalletQR()">
-                <label class="btn btn-outline-success w-100 py-2 d-flex flex-column align-items-center" for="provCash">
-                  <i class="bi bi-cash-coin fs-4 mb-1"></i>
-                  <span class="small fw-bold">Cash</span>
-                </label>
+                <label class="btn btn-outline-success w-100 py-2 fw-bold" for="provCash">Cash</label>
               </div>
             </div>
           </div>
 
           {% if gateway_enabled %}
             <div id="walletPaymongoBox" class="p-3 mb-3 rounded-3 border bg-light text-center">
-              <div class="fw-bold small mb-1" style="color:var(--cmdi-blue);">
-                <i class="bi bi-shield-lock-fill text-success me-1"></i>{{ gateway_label }} Secure Checkout
-              </div>
+              <div class="fw-bold small mb-1" style="color:var(--cmdi-blue);">{{ gateway_label }} Secure Checkout</div>
               <div class="small text-muted">
-                You will be redirected to <strong>{{ gateway_label }}</strong> to authorize your GCash / Maya payment{% if active_gateway == 'paymongo' %} (min ₱20.00){% endif %}. Funds are credited automatically!
+                You will be redirected to <strong>{{ gateway_label }}</strong> to authorize your GCash / Maya payment{% if active_gateway == 'paymongo' %} (min ₱20.00){% endif %}. Funds are credited automatically.
               </div>
             </div>
             <div id="walletQrGcash" class="d-none"></div>
             <div id="walletQrMaya" class="d-none"></div>
           {% else %}
-            <!-- Dynamic Canteen QR Box -->
             {% set gcash_ps = payment_settings.get('gcash') %}
             {% set maya_ps = payment_settings.get('maya') %}
             <div id="walletQrGcash" class="p-3 mb-3 rounded-3 border bg-light text-center">
@@ -142,7 +126,6 @@
             Hand your cash payment to the Canteen Counter. No reference number is required for Cash top-ups.
           </div>
 
-          <!-- Preset Amount Chips -->
           <div class="mb-3">
             <label class="form-label fw-bold">2. Quick Amounts</label>
             <div class="d-flex flex-wrap gap-2">
@@ -154,7 +137,6 @@
             </div>
           </div>
 
-          <!-- Custom Amount Input -->
           <div class="mb-3">
             <label for="amountInput" class="form-label fw-bold">3. Top-Up Amount (₱)</label>
             <div class="input-group input-group-lg">
@@ -164,21 +146,17 @@
             <div class="form-text small">Enter amount from ₱1.00 to ₱10,000.00.</div>
           </div>
 
-          <!-- Reference Number Input (Hidden when PayMongo is active or Cash selected) -->
-          <div class="mb-4 {% if paymongo_enabled %}d-none{% endif %}" id="walletRefGroup">
+          <div class="mb-4 {% if gateway_enabled %}d-none{% endif %}" id="walletRefGroup">
             <label for="referenceInput" class="form-label fw-bold">
               4. Reference Number <span class="text-danger">*</span>
             </label>
-            <div class="input-group input-group-lg">
-              <span class="input-group-text bg-white"><i class="bi bi-hash text-primary"></i></span>
-              <input type="text" name="reference_number" id="referenceInput" class="form-control"
-                     placeholder="e.g. 1002345678912" minlength="4" maxlength="50" {% if not paymongo_enabled %}required{% endif %}>
-            </div>
+            <input type="text" name="reference_number" id="referenceInput" class="form-control form-control-lg"
+                   placeholder="e.g. 1002345678912" minlength="4" maxlength="50" {% if not gateway_enabled %}required{% endif %}>
             <div class="form-text small">Enter the Reference Number from your GCash or Maya receipt to credit your wallet instantly.</div>
           </div>
 
           <button type="submit" class="btn btn-success btn-lg w-100 py-3 fw-bold shadow-sm">
-            <i class="bi bi-send-check me-1"></i> {% if paymongo_enabled %}Continue to Payment / Submit{% else %}Submit Top-Up Request{% endif %}
+            {% if gateway_enabled %}Continue to Payment / Submit{% else %}Submit Top-Up Request{% endif %}
           </button>
         </form>
       </div>
@@ -191,7 +169,7 @@
   <div class="col-lg-11">
     <div class="card shadow-sm border-0">
       <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
-        <h5 class="mb-0 fw-bold"><i class="bi bi-clock-history text-primary me-2"></i>Top-Up Request History</h5>
+        <h5 class="mb-0 fw-bold">Top-Up Request History</h5>
         <span class="badge bg-secondary-subtle text-secondary border">{{ transactions|length }} Record(s)</span>
       </div>
       <div class="card-body p-0">
@@ -249,23 +227,23 @@
 
 {% block scripts %}
 <script>
+const GATEWAY_ENABLED = {{ 'true' if gateway_enabled else 'false' }};
 function setAmount(val) {
   document.getElementById('amountInput').value = val.toFixed(2);
 }
-const PAYMONGO_ENABLED = {{ 'true' if paymongo_enabled else 'false' }};
 function toggleWalletQR() {
   const isGcash = document.getElementById('provGcash').checked;
   const isMaya = document.getElementById('provMaya').checked;
   const isCash = !isGcash && !isMaya;
   const pmBox = document.getElementById('walletPaymongoBox');
   if (pmBox) pmBox.classList.toggle('d-none', isCash);
-  document.getElementById('walletQrGcash').classList.toggle('d-none', !isGcash || PAYMONGO_ENABLED);
-  document.getElementById('walletQrMaya').classList.toggle('d-none', !isMaya || PAYMONGO_ENABLED);
+  document.getElementById('walletQrGcash').classList.toggle('d-none', !isGcash || GATEWAY_ENABLED);
+  document.getElementById('walletQrMaya').classList.toggle('d-none', !isMaya || GATEWAY_ENABLED);
   document.getElementById('walletCashNote').classList.toggle('d-none', !isCash);
   const refGroup = document.getElementById('walletRefGroup');
   const refInput = document.getElementById('referenceInput');
   if (refGroup && refInput) {
-    const hideRef = isCash || PAYMONGO_ENABLED;
+    const hideRef = isCash || GATEWAY_ENABLED;
     refGroup.classList.toggle('d-none', hideRef);
     refInput.required = !hideRef;
     if (hideRef) refInput.value = '';
