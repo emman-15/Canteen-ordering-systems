@@ -320,16 +320,12 @@ def init_db():
             created_at=datetime.utcnow().isoformat()
         ))
 
-    demo_stu = User.query.filter_by(email='student@canteen.com').first()
-    if not demo_stu:
-        db.session.add(User(
-            name='Demo Student', email='student@canteen.com',
-            password_hash=generate_password_hash('student123'),
-            role='user', wallet_balance=500.0, school_id='2026-0001', phone='0928-333-4444',
-            created_at=datetime.utcnow().isoformat()
-        ))
-    elif not demo_stu.school_id:
-        demo_stu.school_id = '2026-0001'
+    legacy_placeholder = User.query.filter_by(email='student@canteen.com', name='Demo Student').first()
+    if legacy_placeholder:
+        if not legacy_placeholder.orders and not legacy_placeholder.wallet_transactions:
+            db.session.delete(legacy_placeholder)
+        else:
+            legacy_placeholder.name = 'CMDI Student'
 
     default_dishes = [
         ('Chicken Adobo Rice Bowl', 'Savory tender chicken braised in garlic, soy sauce, vinegar, with hot steamed rice.', 65.0, 'Meals', '/dish-photo/adobo.jpg', '15 mins', 'ready'),
@@ -369,6 +365,11 @@ def init_db():
                     (item.name or '').strip().lower(),
                     cat_default_photo.get((item.category or '').strip().lower(), '/dish-photo/adobo.jpg'),
                 )
+    # Remove stale used or expired password reset codes on startup
+    now_iso = datetime.utcnow().isoformat()
+    PasswordResetCode.query.filter(
+        db.or_(PasswordResetCode.used == True, PasswordResetCode.expires_at < now_iso)
+    ).delete(synchronize_session=False)
     db.session.commit()
 
 
@@ -2467,6 +2468,81 @@ def admin_user_topup(user_id):
 def admin_qr():
     default_url = request.url_root.rstrip('/')
     return render_template('qr_poster.html', default_url=default_url)
+
+
+@app.route('/admin/maintenance', methods=['POST'])
+@login_required
+@admin_required
+def admin_maintenance():
+    action = request.form.get('action', '').strip().lower()
+    if action == 'cleanup_logs':
+        now_iso = datetime.utcnow().isoformat()
+        removed_codes = PasswordResetCode.query.filter(
+            db.or_(PasswordResetCode.used == True, PasswordResetCode.expires_at < now_iso)
+        ).delete(synchronize_session=False)
+        removed_notifs = Notification.query.filter_by(is_read=True).delete(synchronize_session=False)
+        db.session.commit()
+        flash(
+            f'Database logs cleaned: {removed_codes} expired reset code(s) and {removed_notifs} read notification(s) removed.',
+            'success',
+        )
+    elif action == 'repair_photos':
+        default_map = {
+            'chicken adobo rice bowl': '/dish-photo/adobo.jpg',
+            'sizzling pork sisig with rice': '/dish-photo/sisig.jpg',
+            'beef caldereta rice bowl': '/dish-photo/caldereta.jpg',
+            'crispy lechon kawali': '/dish-photo/lechon.jpg',
+            'sinigang na baboy soup': '/dish-photo/sinigang.jpg',
+            'crispy veggie lumpia (5pcs)': '/dish-photo/lumpia.jpg',
+            'filipino sweet spaghetti': '/dish-photo/spaghetti.jpg',
+            'cheesy burger with fries': '/dish-photo/burger.jpg',
+            'clubhouse sandwich': '/dish-photo/clubhouse.jpg',
+            'signature house iced tea (16oz)': '/dish-photo/icedtea.jpg',
+            'fresh calamansi juice (16oz)': '/dish-photo/calamansi.jpg',
+            'iced caramel macchiato': '/dish-photo/macchiato.jpg',
+            'bottled spring water (500ml)': '/dish-photo/water.jpg',
+            'special halo-halo supreme': '/dish-photo/halohalo.jpg',
+            'creamy leche flan slice': '/dish-photo/lecheflan.jpg',
+            'crispy banana turon (3pcs)': '/dish-photo/turon.jpg',
+        }
+        cat_map = {
+            'meals': '/dish-photo/adobo.jpg',
+            'snacks': '/dish-photo/spaghetti.jpg',
+            'drinks': '/dish-photo/icedtea.jpg',
+            'desserts': '/dish-photo/halohalo.jpg',
+        }
+        updated = 0
+        for item in MenuItem.query.all():
+            target = default_map.get((item.name or '').strip().lower())
+            if target:
+                if item.image_url != target:
+                    item.image_url = target
+                    updated += 1
+            elif not is_image_src(item.image_url):
+                item.image_url = cat_map.get((item.category or '').strip().lower(), '/dish-photo/adobo.jpg')
+                updated += 1
+        db.session.commit()
+        flash(f'Repaired {updated} dish image(s) to official server photos.', 'success')
+    elif action == 'clear_transactions':
+        OrderItem.query.delete(synchronize_session=False)
+        Order.query.delete(synchronize_session=False)
+        WalletTransaction.query.delete(synchronize_session=False)
+        Notification.query.delete(synchronize_session=False)
+        PasswordResetCode.query.delete(synchronize_session=False)
+        User.query.filter_by(email='student@canteen.com', name='Demo Student').delete(synchronize_session=False)
+        for stu in User.query.filter(User.role != 'admin').all():
+            stu.wallet_balance = 0.0
+        for item in MenuItem.query.all():
+            item.stock = 20
+            item.available = True
+        db.session.commit()
+        flash(
+            'Transaction records cleared: orders, wallet transactions, and notifications removed; menu stock restored to 20.',
+            'success',
+        )
+    else:
+        flash('Unknown maintenance action.', 'warning')
+    return redirect(url_for('admin_dashboard'))
 
 
 # ---------------------------------------------------------------------------
