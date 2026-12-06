@@ -80,9 +80,9 @@
     <div class="card shadow-sm border-0 bg-light">
       <div class="card-body p-3">
         {% if gateway_enabled %}
-          <h6 class="fw-bold mb-2">{{ gateway_label }} Automatic GCash &amp; Maya</h6>
+          <h6 class="fw-bold mb-2">{{ gateway_label }} Automatic {% if active_gateway == 'xendit' %}GCash, Maya &amp; K2C{% else %}GCash &amp; Maya{% endif %}</h6>
           <p class="small text-muted mb-0">
-            Select <strong>GCash</strong> or <strong>Maya</strong> and click <strong>Confirm &amp; Place Order</strong>. You will be redirected to {{ gateway_label }} Checkout{% if active_gateway == 'paymongo' %} (min ₱20.00){% endif %} and returned here automatically as <strong>Paid</strong>.
+            Select <strong>GCash</strong>{% if active_gateway == 'xendit' %}, <strong>Maya</strong>, or <strong>konek2CARD (K2C)</strong>{% else %} or <strong>Maya</strong>{% endif %} and click <strong>Confirm &amp; Place Order</strong>. You will be redirected to {{ gateway_label }} Checkout{% if active_gateway == 'paymongo' %} (min ₱20.00){% endif %} and returned here automatically as <strong>Paid</strong>.
           </p>
         {% else %}
           <h6 class="fw-bold mb-2">Paying with GCash or Maya?</h6>
@@ -139,10 +139,22 @@
             <div class="form-text small">Tap a break time or enter when you want your meal ready.</div>
           </div>
 
-          <!-- 3. Special Instructions -->
+          <!-- 3. Cooking Instructions & Cook-to-Order Option -->
           <div class="mb-3">
-            <label class="form-label fw-bold">3. Cooking Instructions (Optional)</label>
-            <input type="text" name="special_instructions" class="form-control" placeholder="e.g. Less spicy, extra calamansi, no onions">
+            <label class="form-label fw-bold">3. Cooking Instructions / Fresh Request (Optional)</label>
+            <div class="form-check form-switch p-2 ps-5 border rounded-3 mb-2 bg-warning-subtle bg-opacity-25">
+              <input class="form-check-input" type="checkbox" role="switch" id="cookFreshSwitch" name="cook_to_order" value="1">
+              <label class="form-check-label fw-semibold small" for="cookFreshSwitch">
+                Cook-to-Order &mdash; Prepare Freshly Cooked
+              </label>
+            </div>
+            <div class="d-flex flex-wrap gap-1 mb-2">
+              {% for tag in ['Freshly Cooked', 'Less Oil', 'Extra Spicy', 'Less Salt', 'Separate Sauce'] %}
+                <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-2 py-0" style="font-size:0.72rem;" onclick="addCookInstruction('{{ tag }}')">+ {{ tag }}</button>
+              {% endfor %}
+            </div>
+            <input type="text" name="special_instructions" id="specialInstructionsInput" class="form-control" placeholder="e.g. Less spicy, freshly cooked, extra calamansi, no onions">
+            <div class="form-text small">Need a custom dish not on the menu? <a href="{{ url_for('cook_to_order') }}" class="fw-semibold text-success">Request Cook-to-Order</a></div>
           </div>
 
           <!-- 4. Payment Method -->
@@ -185,10 +197,10 @@
               <div>
                 <input class="form-check-input" type="radio" name="payment_method" id="payK2c" value="k2c" onchange="togglePaymentMethod()">
                 <label class="form-check-label ms-2 fw-semibold" for="payK2c">
-                  konek2CARD (K2C)
+                  {% if active_gateway == 'xendit' %}konek2CARD (K2C) (via Xendit){% else %}konek2CARD (K2C){% endif %}
                 </label>
               </div>
-              <span class="badge bg-success-subtle text-success">K2C + Ref #</span>
+              <span class="badge bg-success-subtle text-success">{% if active_gateway == 'xendit' %}Xendit Auto{% else %}K2C + Ref #{% endif %}</span>
             </div>
 
             <div class="form-check p-3 border rounded-3 d-flex align-items-center justify-content-between">
@@ -259,18 +271,27 @@
               {% endif %}
 
               <div id="checkoutQrK2c" class="text-center mb-3 d-none">
-                <div class="fw-bold small mb-2 text-success">Pay via konek2CARD (K2C) &mdash; Total: ₱{{ '%.2f'|format(total) }}</div>
-                {% if k2c_ps and is_image_src(k2c_ps.qr_image) %}
-                  <img src="{{ k2c_ps.qr_image }}" alt="Canteen K2C QR" class="rounded-3 border bg-white mb-2" style="max-width:190px;max-height:190px;object-fit:contain;">
-                {% endif %}
-                <div class="small fw-semibold">{{ k2c_ps.account_name if k2c_ps else 'CMDI Canteen (konek2CARD)' }}</div>
-                {% if k2c_ps and k2c_ps.account_number %}
-                  <div class="d-inline-flex align-items-center gap-2 mt-1">
-                    <span class="font-monospace fw-bold text-success" id="k2cNumText">{{ k2c_ps.account_number }}</span>
-                    <button type="button" class="btn btn-xs btn-outline-success py-0 px-2" style="font-size:0.72rem;" onclick="copyText('k2cNumText', this)">Copy</button>
+                {% if active_gateway == 'xendit' %}
+                  <div class="fw-bold small mb-1 text-success">
+                    konek2CARD (K2C) via Xendit ({{ 'Test Mode' if gateway_mode == 'test' else 'Live' }})
                   </div>
-                {% elif not (k2c_ps and is_image_src(k2c_ps.qr_image)) %}
-                  <div class="small text-muted">Transfer using your konek2CARD (K2C) app, then enter your K2C Reference # below.</div>
+                  <div class="small text-muted">
+                    Click <strong>Confirm &amp; Place Order</strong> below to proceed to Xendit Checkout and authorize your <strong>₱{{ '%.2f'|format(total) }}</strong> konek2CARD (K2C) payment automatically.
+                  </div>
+                {% else %}
+                  <div class="fw-bold small mb-2 text-success">Pay via konek2CARD (K2C) &mdash; Total: ₱{{ '%.2f'|format(total) }}</div>
+                  {% if k2c_ps and is_image_src(k2c_ps.qr_image) %}
+                    <img src="{{ k2c_ps.qr_image }}" alt="Canteen K2C QR" class="rounded-3 border bg-white mb-2" style="max-width:190px;max-height:190px;object-fit:contain;">
+                  {% endif %}
+                  <div class="small fw-semibold">{{ k2c_ps.account_name if k2c_ps else 'CMDI Canteen (konek2CARD)' }}</div>
+                  {% if k2c_ps and k2c_ps.account_number %}
+                    <div class="d-inline-flex align-items-center gap-2 mt-1">
+                      <span class="font-monospace fw-bold text-success" id="k2cNumText">{{ k2c_ps.account_number }}</span>
+                      <button type="button" class="btn btn-xs btn-outline-success py-0 px-2" style="font-size:0.72rem;" onclick="copyText('k2cNumText', this)">Copy</button>
+                    </div>
+                  {% elif not (k2c_ps and is_image_src(k2c_ps.qr_image)) %}
+                    <div class="small text-muted">Transfer using your konek2CARD (K2C) app, then enter your K2C Reference # below.</div>
+                  {% endif %}
                 {% endif %}
               </div>
 
@@ -342,6 +363,17 @@ function toggleOrderType() {
 }
 
 const CHECKOUT_GATEWAY_ENABLED = {{ 'true' if gateway_enabled else 'false' }};
+const CHECKOUT_XENDIT_ENABLED = {{ 'true' if active_gateway == 'xendit' else 'false' }};
+function addCookInstruction(tag) {
+  const inp = document.getElementById('specialInstructionsInput');
+  if (!inp) return;
+  const cur = inp.value.trim();
+  if (!cur.toLowerCase().includes(tag.toLowerCase())) {
+    inp.value = cur ? (cur + ', ' + tag) : tag;
+  }
+  const sw = document.getElementById('cookFreshSwitch');
+  if (sw && tag.toLowerCase().includes('freshly cooked')) sw.checked = true;
+}
 function togglePaymentMethod() {
   const isGcash = document.getElementById('payGcash').checked;
   const isMaya = document.getElementById('payMaya').checked;
@@ -359,7 +391,8 @@ function togglePaymentMethod() {
     mayaQr.classList.toggle('d-none', !isMaya);
     k2cQr.classList.toggle('d-none', !isK2c);
     if (manualRefBox) {
-      const showRef = isK2c || !CHECKOUT_GATEWAY_ENABLED;
+      const k2cManual = isK2c && !CHECKOUT_XENDIT_ENABLED;
+      const showRef = k2cManual || !CHECKOUT_GATEWAY_ENABLED;
       manualRefBox.classList.toggle('d-none', !showRef);
       if (!showRef && refInput) refInput.value = '';
     }
