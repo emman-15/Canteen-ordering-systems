@@ -1,4 +1,4 @@
-﻿{% extends 'base.html' %}
+{% extends 'base.html' %}
 {% block title %}Admin Operations Dashboard - CMDI Canteen Portal{% endblock %}
 
 {% block content %}
@@ -110,7 +110,7 @@
                     <span class="badge badge-status badge-{{ o.status }}">{{ o.status }}</span>
                   </td>
                   <td class="pe-3 text-end">
-                    <div class="d-inline-flex gap-1">
+                    <div class="d-inline-flex flex-wrap gap-1 justify-content-end">
                       <form method="POST" action="{{ url_for('admin_order_status', order_id=o.id) }}" class="d-inline-flex gap-1">
                         {% if o.status == 'pending' %}
                           <button type="submit" name="status" value="preparing" class="btn btn-xs btn-primary py-0 px-2" style="font-size:0.74rem;">Prepare</button>
@@ -121,9 +121,12 @@
                           <button type="submit" name="status" value="completed" class="btn btn-xs btn-success py-0 px-2" style="font-size:0.74rem;">Complete</button>
                         {% endif %}
                       </form>
-                      <form method="POST" action="{{ url_for('admin_order_status', order_id=o.id) }}" onsubmit="return confirm('Cancel Order #{{ o.id }}?');">
-                        <button type="submit" name="status" value="cancelled" class="btn btn-xs btn-outline-danger py-0 px-2" style="font-size:0.74rem;">Cancel</button>
-                      </form>
+                      <a href="{{ url_for('admin_orders') }}#order-{{ o.id }}" class="btn btn-xs btn-outline-secondary py-0 px-2" style="font-size:0.74rem;">Proof</a>
+                      {% if o.status in ('pending', 'preparing') %}
+                        <form method="POST" action="{{ url_for('admin_order_status', order_id=o.id) }}" onsubmit="return confirm('Cancel Order #{{ o.id }}?');">
+                          <button type="submit" name="status" value="cancelled" class="btn btn-xs btn-outline-danger py-0 px-2" style="font-size:0.74rem;">Cancel</button>
+                        </form>
+                      {% endif %}
                     </div>
                   </td>
                 </tr>
