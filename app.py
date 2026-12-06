@@ -16,12 +16,18 @@ from functools import wraps
 import jinja2
 from dotenv import load_dotenv
 from flask import (
-    Flask, flash, jsonify, redirect, render_template,
+    Flask, Response, abort, flash, jsonify, redirect, render_template,
     request, send_from_directory, session, url_for,
 )
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
+
+try:
+    from dish_photos import CMDI_LOGO_B64, DISH_PHOTOS
+except ImportError:
+    CMDI_LOGO_B64 = ''
+    DISH_PHOTOS = {}
 
 load_dotenv()
 
@@ -78,6 +84,36 @@ def serve_css():
     return send_from_directory(BASE_DIR, 'style.css')
 
 
+@app.route('/cmdi_logo.png')
+@app.route('/static/cmdi_logo.png')
+def serve_logo():
+    static_logo = os.path.join(BASE_DIR, 'static', 'cmdi_logo.png')
+    root_logo = os.path.join(BASE_DIR, 'cmdi_logo.png')
+    if os.path.exists(static_logo):
+        return send_from_directory(os.path.join(BASE_DIR, 'static'), 'cmdi_logo.png')
+    if os.path.exists(root_logo):
+        return send_from_directory(BASE_DIR, 'cmdi_logo.png')
+    if CMDI_LOGO_B64:
+        return Response(
+            base64.b64decode(CMDI_LOGO_B64),
+            mimetype='image/png',
+            headers={'Cache-Control': 'public, max-age=604800'},
+        )
+    abort(404)
+
+
+@app.route('/dish-photo/<slug>.jpg')
+def serve_dish_photo(slug):
+    b64 = DISH_PHOTOS.get(slug)
+    if not b64:
+        abort(404)
+    return Response(
+        base64.b64decode(b64),
+        mimetype='image/jpeg',
+        headers={'Cache-Control': 'public, max-age=604800'},
+    )
+
+
 # ---------------------------------------------------------------------------
 # MODELS
 # ---------------------------------------------------------------------------
@@ -90,7 +126,9 @@ class User(db.Model):
     password_hash = db.Column(db.String(256), nullable=False)
     role = db.Column(db.String(20), nullable=False, default='user')
     wallet_balance = db.Column(db.Float, nullable=False, default=0.0)
+    school_id = db.Column(db.String(60), nullable=True, default='')
     phone = db.Column(db.String(50), nullable=True, default='')
+    profile_image = db.Column(db.Text, nullable=True, default='')
     created_at = db.Column(db.String(50), nullable=False, default=lambda: datetime.utcnow().isoformat())
     orders = db.relationship('Order', backref='user', lazy=True, cascade='all, delete-orphan')
     wallet_transactions = db.relationship('WalletTransaction', backref='user', lazy=True, cascade='all, delete-orphan')
@@ -194,6 +232,18 @@ def init_db():
 
     inspector = db.inspect(db.engine)
     tables = inspector.get_table_names()
+    if 'user' in tables:
+        user_cols = [c['name'] for c in inspector.get_columns('user')]
+        if 'school_id' not in user_cols:
+            db.session.execute(db.text(
+                'ALTER TABLE "user" ADD COLUMN school_id VARCHAR(60) DEFAULT \'\''
+            ))
+            db.session.commit()
+        if 'profile_image' not in user_cols:
+            db.session.execute(db.text(
+                'ALTER TABLE "user" ADD COLUMN profile_image TEXT DEFAULT \'\''
+            ))
+            db.session.commit()
     if 'wallet_transaction' in tables:
         cols = [c['name'] for c in inspector.get_columns('wallet_transaction')]
         if 'status' not in cols:
@@ -266,39 +316,59 @@ def init_db():
         db.session.add(User(
             name='Canteen Admin', email='admin@canteen.com',
             password_hash=generate_password_hash('admin123'),
-            role='admin', wallet_balance=0.0, phone='0917-111-2222',
+            role='admin', wallet_balance=0.0, school_id='ADMIN-001', phone='0917-111-2222',
             created_at=datetime.utcnow().isoformat()
         ))
 
-    if not User.query.filter_by(email='student@canteen.com').first():
+    demo_stu = User.query.filter_by(email='student@canteen.com').first()
+    if not demo_stu:
         db.session.add(User(
             name='Demo Student', email='student@canteen.com',
             password_hash=generate_password_hash('student123'),
-            role='user', wallet_balance=500.0, phone='0928-333-4444',
+            role='user', wallet_balance=500.0, school_id='2026-0001', phone='0928-333-4444',
             created_at=datetime.utcnow().isoformat()
         ))
+    elif not demo_stu.school_id:
+        demo_stu.school_id = '2026-0001'
 
+    default_dishes = [
+        ('Chicken Adobo Rice Bowl', 'Savory tender chicken braised in garlic, soy sauce, vinegar, with hot steamed rice.', 65.0, 'Meals', '/dish-photo/adobo.jpg', '15 mins', 'ready'),
+        ('Sizzling Pork Sisig with Rice', 'Crispy, seasoned minced pork with onions, calamansi, egg, and steamed rice.', 75.0, 'Meals', '/dish-photo/sisig.jpg', '15 mins', 'cooking'),
+        ('Beef Caldereta Rice Bowl', 'Hearty beef stew in rich tomato gravy with bell peppers and potatoes.', 85.0, 'Meals', '/dish-photo/caldereta.jpg', '20 mins', 'ready'),
+        ('Crispy Lechon Kawali', 'Golden deep-fried pork belly with signature spiced liver dipping sauce and rice.', 90.0, 'Meals', '/dish-photo/lechon.jpg', '15 mins', 'cooking'),
+        ('Sinigang na Baboy Soup', 'Pork ribs in sour tamarind broth with kangkong, radish, and tomato.', 80.0, 'Meals', '/dish-photo/sinigang.jpg', '20 mins', 'ready'),
+        ('Crispy Veggie Lumpia (5pcs)', 'Golden-fried vegetable spring rolls served with homemade sweet chili dip.', 40.0, 'Snacks', '/dish-photo/lumpia.jpg', '10 mins', 'ready'),
+        ('Filipino Sweet Spaghetti', 'Classic sweet tomato sauce with savory hotdog slices and grated melted cheese.', 45.0, 'Snacks', '/dish-photo/spaghetti.jpg', '10 mins', 'ready'),
+        ('Cheesy Burger with Fries', 'Juicy beef patty with melted cheddar, lettuce, and crispy golden potato fries.', 60.0, 'Snacks', '/dish-photo/burger.jpg', '12 mins', 'cooking'),
+        ('Clubhouse Sandwich', 'Triple-decker sandwich with ham, egg, cheese, and crunchy vegetable slaw.', 50.0, 'Snacks', '/dish-photo/clubhouse.jpg', '10 mins', 'cooking'),
+        ('Signature House Iced Tea (16oz)', 'Refreshing freshly brewed black tea with calamansi and honey.', 20.0, 'Drinks', '/dish-photo/icedtea.jpg', '5 mins', 'ready'),
+        ('Fresh Calamansi Juice (16oz)', 'Natural vitamin C packed citrus cooler served chilled.', 25.0, 'Drinks', '/dish-photo/calamansi.jpg', '5 mins', 'ready'),
+        ('Iced Caramel Macchiato', 'Cold espresso layered with fresh milk and sweet caramel drizzle.', 45.0, 'Drinks', '/dish-photo/macchiato.jpg', '5 mins', 'cooking'),
+        ('Bottled Spring Water (500ml)', 'Purified and chilled drinking water.', 15.0, 'Drinks', '/dish-photo/water.jpg', '2 mins', 'ready'),
+        ('Special Halo-Halo Supreme', 'Shaved ice with ube halaya, leche flan, nata de coco, pinipig, and milk.', 55.0, 'Desserts', '/dish-photo/halohalo.jpg', '8 mins', 'cooking'),
+        ('Creamy Leche Flan Slice', 'Silky smooth baked caramel custard dessert slice.', 35.0, 'Desserts', '/dish-photo/lecheflan.jpg', '5 mins', 'ready'),
+        ('Crispy Banana Turon (3pcs)', 'Sweet banana and jackfruit wrapped and glazed in melted brown sugar.', 25.0, 'Desserts', '/dish-photo/turon.jpg', '5 mins', 'ready'),
+    ]
+    dish_photo_map = {name.lower(): photo for name, _, _, _, photo, _, _ in default_dishes}
+    cat_default_photo = {
+        'meals': '/dish-photo/adobo.jpg',
+        'snacks': '/dish-photo/spaghetti.jpg',
+        'drinks': '/dish-photo/icedtea.jpg',
+        'desserts': '/dish-photo/halohalo.jpg',
+    }
     if MenuItem.query.count() == 0:
-        for name, desc, price, cat, icon, prep in [
-            ('Chicken Adobo Rice Bowl', 'Savory tender chicken braised in garlic, soy sauce, vinegar, with hot steamed rice.', 65.0, 'Meals', '🍗', '15 mins'),
-            ('Sizzling Pork Sisig with Rice', 'Crispy, seasoned minced pork with onions, calamansi, egg, and steamed rice.', 75.0, 'Meals', '🍳', '15 mins'),
-            ('Beef Caldereta Rice Bowl', 'Hearty beef stew in rich tomato gravy with bell peppers and potatoes.', 85.0, 'Meals', '🍲', '20 mins'),
-            ('Crispy Lechon Kawali', 'Golden deep-fried pork belly with signature spiced liver dipping sauce and rice.', 90.0, 'Meals', '🥓', '15 mins'),
-            ('Sinigang na Baboy Soup', 'Pork ribs in sour tamarind broth with kangkong, radish, and tomato.', 80.0, 'Meals', '🥣', '20 mins'),
-            ('Crispy Veggie Lumpia (5pcs)', 'Golden-fried vegetable spring rolls served with homemade sweet chili dip.', 40.0, 'Snacks', '🥟', '10 mins'),
-            ('Filipino Sweet Spaghetti', 'Classic sweet tomato sauce with savory hotdog slices and grated melted cheese.', 45.0, 'Snacks', '🍝', '10 mins'),
-            ('Cheesy Burger with Fries', 'Juicy beef patty with melted cheddar, lettuce, and crispy golden potato fries.', 60.0, 'Snacks', '🍔', '12 mins'),
-            ('Clubhouse Sandwich', 'Triple-decker sandwich with ham, egg, cheese, and crunchy vegetable slaw.', 50.0, 'Snacks', '🥪', '10 mins'),
-            ('Signature House Iced Tea (16oz)', 'Refreshing freshly brewed black tea with calamansi and honey.', 20.0, 'Drinks', '🍹', '5 mins'),
-            ('Fresh Calamansi Juice (16oz)', 'Natural vitamin C packed citrus cooler served chilled.', 25.0, 'Drinks', '🍋', '5 mins'),
-            ('Iced Caramel Macchiato', 'Cold espresso layered with fresh milk and sweet caramel drizzle.', 45.0, 'Drinks', '☕', '5 mins'),
-            ('Bottled Spring Water (500ml)', 'Purified and chilled drinking water.', 15.0, 'Drinks', '💧', '2 mins'),
-            ('Special Halo-Halo Supreme', 'Shaved ice with ube halaya, leche flan, nata de coco, pinipig, and milk.', 55.0, 'Desserts', '🍨', '8 mins'),
-            ('Creamy Leche Flan Slice', 'Silky smooth baked caramel custard dessert slice.', 35.0, 'Desserts', '🍮', '5 mins'),
-            ('Crispy Banana Turon (3pcs)', 'Sweet banana and jackfruit wrapped and glazed in melted brown sugar.', 25.0, 'Desserts', '🍌', '5 mins'),
-        ]:
+        for name, desc, price, cat, photo, prep, pstatus in default_dishes:
             db.session.add(MenuItem(name=name, description=desc, price=price,
-                                    category=cat, available=True, image_url=icon, prep_time=prep))
+                                    category=cat, available=True, image_url=photo,
+                                    prep_time=prep, prep_status=pstatus))
+    else:
+        for item in MenuItem.query.all():
+            cur = (item.image_url or '').strip()
+            if not cur.startswith(('http://', 'https://', '/', 'data:image/')):
+                item.image_url = dish_photo_map.get(
+                    (item.name or '').strip().lower(),
+                    cat_default_photo.get((item.category or '').strip().lower(), '/dish-photo/adobo.jpg'),
+                )
     db.session.commit()
 
 
@@ -762,17 +832,21 @@ def index():
 def register():
     if request.method == 'POST':
         name = request.form.get('name', '').strip()
+        school_id = request.form.get('school_id', '').strip()
         email = request.form.get('email', '').strip().lower()
         password = request.form.get('password', '')
         phone = request.form.get('phone', '').strip()
-        if not name or not email or not password:
-            flash('Name, email, and password are required.', 'danger')
+        if not name or not school_id or not email or not password:
+            flash('Full name, School ID, email, and password are required.', 'danger')
             return redirect(url_for('register'))
         if User.query.filter_by(email=email).first():
             flash('An account with that email already exists.', 'danger')
             return redirect(url_for('register'))
+        if User.query.filter(db.func.lower(User.school_id) == school_id.lower()).first():
+            flash('An account with that School ID is already registered.', 'danger')
+            return redirect(url_for('register'))
         db.session.add(User(
-            name=name, email=email,
+            name=name, school_id=school_id, email=email,
             password_hash=generate_password_hash(password),
             role='user', wallet_balance=0.0, phone=phone,
             created_at=datetime.utcnow().isoformat()
@@ -781,6 +855,65 @@ def register():
         flash('Account created successfully! Please log in.', 'success')
         return redirect(url_for('login'))
     return render_template('register.html')
+
+
+@app.route('/profile', methods=['GET', 'POST'])
+@login_required
+def profile():
+    user = current_user()
+    if request.method == 'POST':
+        action = request.form.get('action', 'update_profile').strip()
+        if action == 'change_password':
+            cur_pw = request.form.get('current_password', '')
+            new_pw = request.form.get('new_password', '')
+            conf_pw = request.form.get('confirm_password', '')
+            if not check_password_hash(user.password_hash, cur_pw):
+                flash('Current password is incorrect.', 'danger')
+            elif len(new_pw) < 6:
+                flash('New password must be at least 6 characters long.', 'danger')
+            elif new_pw != conf_pw:
+                flash('New passwords do not match.', 'danger')
+            else:
+                user.password_hash = generate_password_hash(new_pw)
+                db.session.commit()
+                flash('Password updated successfully!', 'success')
+            return redirect(url_for('profile'))
+
+        name = request.form.get('name', '').strip()
+        school_id = request.form.get('school_id', '').strip()
+        phone = request.form.get('phone', '').strip()
+        if not name:
+            flash('Full name is required.', 'danger')
+            return redirect(url_for('profile'))
+        if user.role != 'admin' and not school_id:
+            flash('School ID is required.', 'danger')
+            return redirect(url_for('profile'))
+        if school_id:
+            dup_sid = User.query.filter(
+                User.id != user.id,
+                db.func.lower(User.school_id) == school_id.lower(),
+            ).first()
+            if dup_sid:
+                flash('That School ID is already used by another account.', 'danger')
+                return redirect(url_for('profile'))
+
+        user.name = name
+        user.school_id = school_id
+        user.phone = phone
+        img = extract_uploaded_image(request)
+        if img:
+            user.profile_image = img
+        elif request.form.get('clear_photo') == '1':
+            user.profile_image = ''
+        session['name'] = user.name
+        db.session.commit()
+        flash('Profile updated successfully!', 'success')
+        return redirect(url_for('profile'))
+
+    orders_count = Order.query.filter_by(user_id=user.id).count()
+    completed_orders_count = Order.query.filter_by(user_id=user.id, status='completed').count()
+    return render_template('profile.html', orders_count=orders_count,
+                           completed_orders_count=completed_orders_count)
 
 
 @app.route('/login', methods=['GET', 'POST'])
@@ -1089,27 +1222,63 @@ def menu():
                            append_mode=append_mode, ready_only=ready_only)
 
 
+def _add_item_to_cart(item_id, qty, reset_cart=False):
+    item = MenuItem.query.get(item_id)
+    if not item or not item.available or item.stock <= 0:
+        return False, None, 'That item is currently out of stock or unavailable.'
+    cart = {} if reset_cart else get_cart()
+    key = str(item_id)
+    new_qty = cart.get(key, 0) + qty
+    warning_msg = ''
+    if new_qty > item.stock:
+        warning_msg = f'Only {item.stock} left in stock for "{item.name}".'
+        new_qty = item.stock
+    cart[key] = new_qty
+    save_cart(cart)
+    return True, item, warning_msg
+
+
+@app.route('/cart/add/<int:item_id>', methods=['POST'])
+@login_required
+def add_to_cart(item_id):
+    try:
+        qty = max(1, int(request.form.get('qty', 1)))
+    except ValueError:
+        qty = 1
+    ok, item, warn = _add_item_to_cart(item_id, qty, reset_cart=False)
+    if not ok:
+        flash(warn, 'warning')
+    elif warn:
+        flash(warn, 'warning')
+    else:
+        flash(f'Added {qty} x "{item.name}" to your cart.', 'success')
+    next_url = request.referrer
+    if next_url and '/menu' in next_url:
+        return redirect(next_url)
+    return redirect(url_for('menu'))
+
+
 @app.route('/order-now/<int:item_id>', methods=['POST'])
 @login_required
 def order_now(item_id):
-    item = MenuItem.query.get(item_id)
-    if not item or not item.available or item.stock <= 0:
-        flash('That item is currently out of stock or unavailable.', 'warning')
-        return redirect(url_for('menu'))
     try:
         qty = max(1, int(request.form.get('qty', 1)))
     except ValueError:
         qty = 1
     append_mode = request.form.get('append') == '1'
-    cart = get_cart() if append_mode else {}
-    key = str(item_id)
-    new_qty = cart.get(key, 0) + qty
-    if new_qty > item.stock:
-        flash(f'Only {item.stock} left in stock for "{item.name}".', 'warning')
-        new_qty = item.stock
-    cart[key] = new_qty
-    save_cart(cart)
+    ok, _, warn = _add_item_to_cart(item_id, qty, reset_cart=not append_mode)
+    if not ok:
+        flash(warn, 'warning')
+        return redirect(url_for('menu'))
+    if warn:
+        flash(warn, 'warning')
     return redirect(url_for('checkout'))
+
+
+@app.route('/cart')
+@login_required
+def cart():
+    return checkout()
 
 
 @app.route('/checkout/update/<int:item_id>', methods=['POST'])
@@ -1460,8 +1629,20 @@ def order_pay(order_id):
 @login_required
 def orders():
     user = current_user()
+    tab = request.args.get('tab', 'active').strip().lower()
+    if tab not in ('active', 'history'):
+        tab = 'active'
+    if tab == 'active':
+        query = Order.query.filter_by(user_id=user.id).filter(Order.status.in_(['pending', 'preparing', 'ready']))
+    else:
+        query = Order.query.filter_by(user_id=user.id).filter(Order.status.in_(['completed', 'cancelled']))
+    active_count = Order.query.filter_by(user_id=user.id).filter(Order.status.in_(['pending', 'preparing', 'ready'])).count()
+    history_count = Order.query.filter_by(user_id=user.id).filter(Order.status.in_(['completed', 'cancelled'])).count()
     return render_template('orders.html',
-                           orders=Order.query.filter_by(user_id=user.id).order_by(Order.created_at.desc()).all())
+                           orders=query.order_by(Order.created_at.desc()).all(),
+                           active_tab=tab,
+                           active_count=active_count,
+                           history_count=history_count)
 
 
 @app.route('/api/my-orders-status')
@@ -2036,19 +2217,23 @@ def api_admin_orders_summary():
 def admin_order_status(order_id):
     order = Order.query.get(order_id)
     new_status = request.form.get('status')
-    if new_status == 'cancelled':
-        flash('Only the customer can cancel a pending order before it is prepared.', 'warning')
-        return redirect(request.referrer or url_for('admin_orders'))
-    if order and new_status in ('pending', 'preparing', 'ready', 'completed'):
+    if order and new_status in ('pending', 'preparing', 'ready', 'completed', 'cancelled'):
+        if new_status == 'cancelled' and order.status != 'cancelled':
+            restore_order_stock(order)
+            if order.payment_method == 'wallet' and order.payment_status == 'paid':
+                order.user.wallet_balance += order.total
+                order.payment_status = 'refunded'
+                flash(f'Order #{order.id} cancelled. P{order.total:.2f} refunded to {order.user.name}.', 'info')
         order.status = new_status
         status_messages = {
             'pending': ('Order Status: Pending', f'Order #{order.id} is pending confirmation.'),
             'preparing': (f'Order #{order.id} is Preparing', f'The kitchen is now preparing your Order #{order.id}.'),
             'ready': (f'Order #{order.id} is Ready!', f'Your Order #{order.id} is ready for {"delivery" if order.order_type == "delivery" else "pickup"}!'),
-            'completed': (f'Order #{order.id} Completed', f'Your Order #{order.id} has been completed. Enjoy your meal!'),
+            'completed': (f'Order #{order.id} Completed', f'Your Order #{order.id} has been completed. Moved to Order History.'),
+            'cancelled': (f'Order #{order.id} Cancelled', f'Your Order #{order.id} was cancelled by the canteen admin.'),
         }
         n_title, n_msg = status_messages[new_status]
-        add_notification(order.user_id, n_title, n_msg, url_for('orders'))
+        add_notification(order.user_id, n_title, n_msg, url_for('orders', tab='history' if new_status in ('completed', 'cancelled') else 'active'))
         db.session.commit()
         flash(f'Order #{order_id} marked as {new_status.upper()}.', 'success')
     return redirect(request.referrer or url_for('admin_orders'))
@@ -2111,10 +2296,16 @@ def admin_menu_add():
     if not name or price <= 0:
         flash('Name and valid price are required.', 'danger')
         return redirect(url_for('admin_menu'))
+    default_cat_img = {
+        'meals': '/dish-photo/adobo.jpg',
+        'snacks': '/dish-photo/spaghetti.jpg',
+        'drinks': '/dish-photo/icedtea.jpg',
+        'desserts': '/dish-photo/halohalo.jpg',
+    }.get(category.lower(), '/dish-photo/adobo.jpg')
     db.session.add(MenuItem(name=name, description=description, price=price,
                              category=category, available=True, stock=stock,
                              prep_status=prep_status,
-                             image_url=image_src or '🍽️', prep_time=prep_time))
+                             image_url=image_src or default_cat_img, prep_time=prep_time))
     db.session.commit()
     flash(f'Added "{name}" (Stock: {stock}) to the menu.', 'success')
     return redirect(url_for('admin_menu'))
@@ -2210,12 +2401,23 @@ def admin_menu_delete(item_id):
 @login_required
 @admin_required
 def admin_users():
+    tab = request.args.get('tab', 'students').strip().lower()
+    if tab not in ('students', 'history'):
+        tab = 'students'
     users = User.query.filter_by(role='user').order_by(User.name).all()
     latest_txs = {}
     for u in users:
         latest_tx = WalletTransaction.query.filter_by(user_id=u.id).order_by(WalletTransaction.id.desc()).first()
         latest_txs[u.id] = latest_tx
-    return render_template('admin_users.html', users=users, latest_txs=latest_txs)
+    history_txs = WalletTransaction.query.filter(
+        WalletTransaction.status.in_(['approved', 'rejected'])
+    ).order_by(WalletTransaction.id.desc()).all()
+    return render_template('admin_users.html',
+                           users=users,
+                           latest_txs=latest_txs,
+                           history_txs=history_txs,
+                           active_tab=tab,
+                           history_count=len(history_txs))
 
 
 @app.route('/admin/users/topup/<int:user_id>', methods=['POST'])
@@ -2255,7 +2457,7 @@ def admin_user_topup(user_id):
             url_for('wallet'),
         )
         db.session.commit()
-        flash(f'Added P{amount:.2f} to {user.name}\'s wallet{ref_note}.', 'success')
+        flash(f'Added P{amount:.2f} to {user.name}\'s wallet{ref_note}. Recorded in Top-Up History.', 'success')
     return redirect(url_for('admin_users'))
 
 
