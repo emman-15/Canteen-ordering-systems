@@ -362,11 +362,11 @@ def init_db():
                             ))
                             db.session.commit()
 
-    for prov in ('gcash', 'maya', 'k2c'):
+    for prov in ('gcash', 'maya'):
         if not PaymentSetting.query.filter_by(provider=prov).first():
             db.session.add(PaymentSetting(
                 provider=prov,
-                account_name='CMDI Canteen (konek2CARD)' if prov == 'k2c' else 'CMDI Canteen',
+                account_name='CMDI Canteen',
                 account_number='',
                 qr_image='',
                 updated_at=datetime.utcnow().isoformat(),
@@ -796,7 +796,6 @@ def _create_xendit_invoice(external_id, amount, payer_email, description, method
         payload['payment_methods'] = ['GCASH']
     elif mc == 'maya':
         payload['payment_methods'] = ['PAYMAYA']
-    # Note: for konek2CARD (K2C), omit payment_methods filter so Xendit opens all enabled PH bank/QRPh/e-wallet channels.
     if items:
         payload['items'] = items
 
@@ -1482,7 +1481,7 @@ def checkout():
         return redirect(url_for('checkout'))
     pickup_time = request.form.get('pickup_time', 'ASAP').strip() or 'ASAP'
     payment_method = request.form.get('payment_method', 'wallet').strip().lower()
-    if payment_method not in ('wallet', 'gcash', 'maya', 'k2c', 'cash'):
+    if payment_method not in ('wallet', 'gcash', 'maya', 'cash'):
         payment_method = 'wallet'
     payment_reference = request.form.get('payment_reference', '').strip()
     special_instructions = request.form.get('special_instructions', '').strip()
@@ -1507,10 +1506,7 @@ def checkout():
 
     payment_status = 'paid'
     active_gw = get_active_gateway()
-    use_gateway_checkout = (
-        (payment_method in ('gcash', 'maya') and active_gw in ('xendit', 'paymongo'))
-        or (payment_method == 'k2c' and active_gw == 'xendit')
-    )
+    use_gateway_checkout = payment_method in ('gcash', 'maya') and active_gw in ('xendit', 'paymongo')
     if payment_method == 'wallet':
         if user.wallet_balance < total:
             flash(f'Insufficient balance! Need P{total - user.wallet_balance:.2f} more.', 'danger')
@@ -1523,7 +1519,7 @@ def checkout():
             return redirect(url_for('checkout'))
         payment_status = 'awaiting_payment'
         payment_reference = ''
-    elif payment_method in ('gcash', 'maya', 'k2c'):
+    elif payment_method in ('gcash', 'maya'):
         if payment_reference:
             if len(payment_reference) < 4:
                 flash(f'Please enter a valid {payment_method.upper()} reference number (at least 4 characters).', 'danger')
@@ -1662,11 +1658,11 @@ def order_pay(order_id):
     if not order:
         flash('Order not found.', 'danger')
         return redirect(url_for('orders'))
-    if order.payment_method not in ('gcash', 'maya', 'k2c'):
+    if order.payment_method not in ('gcash', 'maya'):
         return redirect(url_for('orders'))
 
     active_gw = get_active_gateway()
-    if (order.payment_method in ('gcash', 'maya') and active_gw in ('xendit', 'paymongo')) or (order.payment_method == 'k2c' and active_gw == 'xendit'):
+    if order.payment_method in ('gcash', 'maya') and active_gw in ('xendit', 'paymongo'):
         if order.status == 'cancelled':
             flash('This order was cancelled.', 'warning')
             return redirect(url_for('orders'))
@@ -1917,7 +1913,7 @@ def cook_to_order_pay(req_id):
         return redirect(url_for('cook_to_order'))
 
     payment_method = request.form.get('payment_method', 'wallet').strip().lower()
-    if payment_method not in ('wallet', 'gcash', 'maya', 'k2c', 'cash'):
+    if payment_method not in ('wallet', 'gcash', 'maya', 'cash'):
         payment_method = 'wallet'
     payment_reference = request.form.get('payment_reference', '').strip()
     active_gw = get_active_gateway()
@@ -1940,7 +1936,7 @@ def cook_to_order_pay(req_id):
         flash(f'Cook-to-Order #{pr.id} paid via CMDI Wallet (P{amount:.2f})!', 'success')
         return redirect(url_for('cook_to_order'))
 
-    if (payment_method in ('gcash', 'maya') and active_gw in ('xendit', 'paymongo')) or (payment_method == 'k2c' and active_gw == 'xendit'):
+    if payment_method in ('gcash', 'maya') and active_gw in ('xendit', 'paymongo'):
         pr.payment_method = payment_method
         pr.payment_status = 'awaiting_payment'
         if active_gw == 'xendit':
@@ -1987,7 +1983,7 @@ def cook_to_order_pay(req_id):
         db.session.commit()
         return redirect(checkout_url)
 
-    if payment_method in ('gcash', 'maya', 'k2c'):
+    if payment_method in ('gcash', 'maya'):
         if not payment_reference or len(payment_reference) < 4:
             flash(f'Please enter a valid {payment_method.upper()} reference number (at least 4 characters).', 'danger')
             return redirect(url_for('cook_to_order'))
@@ -2075,9 +2071,6 @@ def wallet():
         prov_map = {
             'gcash': 'GCash',
             'maya': 'Maya',
-            'k2c': 'konek2CARD (K2C)',
-            'konek2card': 'konek2CARD (K2C)',
-            'konek2card (k2c)': 'konek2CARD (K2C)',
             'cash': 'Cash',
         }
         provider = prov_map.get(raw_prov.lower(), 'GCash')
@@ -2086,7 +2079,7 @@ def wallet():
         active_gw = get_active_gateway()
         if amount <= 0 or amount > 10000:
             flash('Please enter a valid amount between P1.00 and P10,000.00.', 'danger')
-        elif provider in ('GCash', 'Maya', 'konek2CARD (K2C)') and active_gw == 'xendit':
+        elif provider in ('GCash', 'Maya') and active_gw == 'xendit':
             tx = WalletTransaction(
                 user_id=user.id,
                 amount=amount,
@@ -2151,7 +2144,7 @@ def wallet():
                     tx.paymongo_session_id = cs_id
                     db.session.commit()
                     return redirect(checkout_url)
-        elif provider in ('GCash', 'Maya', 'konek2CARD (K2C)'):
+        elif provider in ('GCash', 'Maya'):
             if not reference_number or len(reference_number) < 4:
                 flash(f'Please enter a valid {provider} payment reference number (at least 4 characters).', 'danger')
             elif WalletTransaction.query.filter(
@@ -2500,7 +2493,7 @@ def admin_topups():
 @admin_required
 def admin_payment_settings():
     provider = request.form.get('provider', '').strip().lower()
-    if provider not in ('gcash', 'maya', 'k2c'):
+    if provider not in ('gcash', 'maya'):
         flash('Invalid payment provider.', 'danger')
         return redirect(url_for('admin_topups'))
     setting = PaymentSetting.query.filter_by(provider=provider).first()
