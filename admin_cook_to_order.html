@@ -1,0 +1,185 @@
+{% extends 'base.html' %}
+{% block title %}Manage Cook-to-Order Requests - Admin - CMDI Canteen Portal{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <div>
+    <h2 class="fw-bold mb-1">Cook-to-Order Requests</h2>
+    <p class="text-muted mb-0">Review custom meal requests from customers, send a price quote, and update kitchen cooking status.</p>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="{{ url_for('admin_orders') }}" class="btn btn-outline-primary">Standard Orders</a>
+    <a href="{{ url_for('admin_dashboard') }}" class="btn btn-outline-secondary">Dashboard</a>
+  </div>
+</div>
+
+<ul class="nav nav-pills gap-2 mb-3">
+  <li class="nav-item">
+    <a class="nav-link fw-semibold {{ 'active bg-success text-white' if active_tab == 'active' else 'bg-white border text-secondary' }}"
+       href="{{ url_for('admin_cook_to_order', tab='active') }}">
+      Active Requests <span class="badge ms-1 {{ 'bg-light text-success' if active_tab == 'active' else 'bg-success-subtle text-success' }}">{{ active_count }}</span>
+    </a>
+  </li>
+  <li class="nav-item">
+    <a class="nav-link fw-semibold {{ 'active bg-primary text-white' if active_tab == 'history' else 'bg-white border text-secondary' }}"
+       href="{{ url_for('admin_cook_to_order', tab='history') }}">
+      History <span class="badge ms-1 {{ 'bg-light text-primary' if active_tab == 'history' else 'bg-secondary-subtle text-secondary' }}">{{ history_count }}</span>
+    </a>
+  </li>
+</ul>
+
+<div class="card shadow-sm border-0">
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead class="table-light">
+          <tr>
+            <th class="ps-3">#</th>
+            <th>Customer</th>
+            <th>Dish &amp; Cooking Request</th>
+            <th>Service &amp; Time</th>
+            <th>Price Quote &amp; Payment</th>
+            <th>Status</th>
+            <th class="pe-3 text-end">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for pr in requests_list %}
+            <tr>
+              <td class="ps-3 fw-bold">#{{ pr.id }}</td>
+              <td>
+                <div class="fw-semibold">{{ pr.user.name }}</div>
+                {% if pr.user.school_id %}
+                  <div class="small font-monospace text-muted">ID: {{ pr.user.school_id }}</div>
+                {% endif %}
+                <small class="text-muted">{{ pr.user.email }}</small>
+              </td>
+              <td>
+                <div class="fw-bold">{{ pr.dish_name }} <span class="badge bg-info-subtle text-info">{{ pr.servings }} pax</span></div>
+                {% if pr.cooking_style %}
+                  <div class="small text-warning-emphasis mt-1">"{{ pr.cooking_style }}"</div>
+                {% endif %}
+                {% if pr.admin_note %}
+                  <div class="small text-primary mt-1">Kitchen: {{ pr.admin_note }}</div>
+                {% endif %}
+              </td>
+              <td class="small">
+                <span class="badge {% if pr.order_type == 'delivery' %}bg-primary-subtle text-primary{% else %}bg-success-subtle text-success{% endif %}">
+                  {{ 'Delivery' if pr.order_type == 'delivery' else 'Pickup' }}
+                </span>
+                <div class="fw-semibold mt-1">{{ pr.preferred_time }}</div>
+                {% if pr.delivery_location %}
+                  <div class="text-muted">{{ pr.delivery_location }}</div>
+                {% endif %}
+              </td>
+              <td>
+                {% if (pr.quoted_price or 0) > 0 %}
+                  <div class="fw-bold text-success">₱{{ '%.2f'|format(pr.quoted_price) }}</div>
+                  <div class="small text-uppercase">{{ pr.payment_method }} &bull; {{ pr.payment_status.replace('_', ' ')|title }}</div>
+                  {% if pr.payment_reference %}
+                    <div class="small font-monospace text-primary">Ref: {{ pr.payment_reference }}</div>
+                  {% endif %}
+                  {% if pr.payment_status != 'paid' and pr.payment_status != 'refunded' and pr.status not in ('declined', 'cancelled') %}
+                    <form method="POST" action="{{ url_for('admin_cook_to_order_verify_payment', req_id=pr.id) }}" class="mt-1">
+                      <button type="submit" class="btn btn-xs btn-outline-success py-0 px-2" style="font-size:0.75rem;">Verify Paid</button>
+                    </form>
+                  {% endif %}
+                {% else %}
+                  <span class="badge bg-secondary-subtle text-secondary">Not Quoted Yet</span>
+                {% endif %}
+              </td>
+              <td>
+                <span class="badge badge-status badge-{{ 'pending' if pr.status == 'requested' else ('preparing' if pr.status in ('quoted', 'cooking') else ('cancelled' if pr.status in ('declined', 'cancelled') else pr.status)) }}">
+                  {{ pr.status }}
+                </span>
+                {% if pr.proof_of_delivery and is_image_src(pr.proof_of_delivery) %}
+                  <div class="mt-2">
+                    <a href="{{ pr.proof_of_delivery }}" target="_blank">
+                      <img src="{{ pr.proof_of_delivery }}" alt="Delivery Proof #{{ pr.id }}" class="rounded border" style="width:44px;height:44px;object-fit:cover;">
+                    </a>
+                    {% if pr.proof_note %}
+                      <div class="small text-muted" style="font-size:0.7rem;">{{ pr.proof_note }}</div>
+                    {% endif %}
+                  </div>
+                {% endif %}
+              </td>
+              <td class="pe-3 text-end">
+                {% if active_tab == 'active' %}
+                  <form method="POST" action="{{ url_for('admin_cook_to_order_quote', req_id=pr.id) }}" class="d-flex gap-1 justify-content-end mb-2">
+                    <input type="number" step="0.01" min="1" name="quoted_price" value="{{ '%.2f'|format(pr.quoted_price) if pr.quoted_price else '' }}"
+                           class="form-control form-control-sm" style="max-width:95px;" placeholder="Price (₱)" required>
+                    <input type="text" name="admin_note" value="{{ pr.admin_note or '' }}" class="form-control form-control-sm" style="max-width:130px;" placeholder="Note (e.g. 20 mins)">
+                    <button type="submit" class="btn btn-sm btn-outline-primary fw-semibold">Send Quote</button>
+                  </form>
+                  <div class="d-inline-flex flex-wrap gap-1 justify-content-end">
+                    <form method="POST" action="{{ url_for('admin_cook_to_order_status', req_id=pr.id) }}" class="d-inline-flex gap-1">
+                      {% if pr.status in ('requested', 'quoted') %}
+                        <button type="submit" name="status" value="cooking" class="btn btn-sm btn-primary fw-semibold">Cook Now</button>
+                        <button type="submit" name="status" value="ready" class="btn btn-sm btn-success fw-semibold">Mark Ready</button>
+                      {% elif pr.status == 'cooking' %}
+                        <button type="submit" name="status" value="ready" class="btn btn-sm btn-success fw-semibold">Mark Ready</button>
+                      {% elif pr.status == 'ready' %}
+                        <button type="submit" name="status" value="completed" class="btn btn-sm btn-success fw-semibold">Complete</button>
+                      {% endif %}
+                    </form>
+                    <form method="POST" action="{{ url_for('admin_cook_to_order_status', req_id=pr.id) }}" onsubmit="return confirm('Decline/Cancel Cook-to-Order #{{ pr.id }}?');">
+                      <button type="submit" name="status" value="declined" class="btn btn-sm btn-outline-danger">Decline</button>
+                    </form>
+                  </div>
+                  {% if pr.status in ('cooking', 'ready') or pr.order_type == 'delivery' %}
+                    <form method="POST" action="{{ url_for('admin_cook_to_order_proof', req_id=pr.id) }}" enctype="multipart/form-data" class="mt-2 p-2 rounded border bg-light text-start proof-upload-form" style="max-width:250px;margin-left:auto;">
+                      <input type="hidden" name="image_data" class="proof-data-input">
+                      <label class="form-label mb-1 fw-semibold" style="font-size:0.72rem;">Proof of Delivery Photo</label>
+                      <input type="file" name="image_file" accept="image/*" class="form-control form-control-sm mb-1 proof-file-input" required>
+                      <input type="text" name="proof_note" class="form-control form-control-sm mb-1" placeholder="Receiver / Room note">
+                      <button type="submit" class="btn btn-xs btn-outline-success w-100 fw-semibold" style="font-size:0.74rem;">Upload Proof &amp; Complete</button>
+                    </form>
+                  {% endif %}
+                {% else %}
+                  <span class="small text-muted">{{ pr.created_at[:16].replace('T', ' ') }}</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% else %}
+            <tr>
+              <td colspan="7" class="text-center py-4 text-muted">No {{ active_tab }} cook-to-order requests yet.</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.querySelectorAll('.proof-upload-form').forEach(function(form) {
+  const fileInput = form.querySelector('.proof-file-input');
+  const dataInput = form.querySelector('.proof-data-input');
+  if (!fileInput || !dataInput) return;
+  fileInput.addEventListener('change', function() {
+    const file = this.files && this.files[0];
+    if (!file) { dataInput.value = ''; return; }
+    const reader = new FileReader();
+    reader.onload = function(ev) {
+      const img = new Image();
+      img.onload = function() {
+        const maxDim = 900;
+        let w = img.width, h = img.height;
+        if (w > maxDim || h > maxDim) {
+          if (w >= h) { h = Math.round(h * maxDim / w); w = maxDim; }
+          else { w = Math.round(w * maxDim / h); h = maxDim; }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        dataInput.value = canvas.toDataURL('image/jpeg', 0.8);
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+});
+</script>
+{% endblock %}
