@@ -1206,7 +1206,6 @@ def reset_password():
 # ---------------------------------------------------------------------------
 
 @app.route('/menu')
-@login_required
 def menu():
     category_filter = request.args.get('category', '').strip()
     search_query = request.args.get('q', '').strip()
