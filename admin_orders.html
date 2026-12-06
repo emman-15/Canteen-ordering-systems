@@ -77,7 +77,7 @@
         </thead>
         <tbody>
           {% for order in orders %}
-            <tr>
+            <tr id="order-{{ order.id }}">
               <td class="ps-3 fw-bold">#{{ order.id }}</td>
               <td>
                 <div class="fw-semibold">{{ order.user.name }}</div>
@@ -159,11 +159,13 @@
                         <button type="submit" name="status" value="completed" class="btn btn-sm btn-success fw-semibold">Complete</button>
                       {% endif %}
                     </form>
-                    <form method="POST" action="{{ url_for('admin_order_status', order_id=order.id) }}" onsubmit="return confirm('Cancel Order #{{ order.id }}? Stock will be restored and wallet refunded if applicable.');">
-                      <button type="submit" name="status" value="cancelled" class="btn btn-sm btn-outline-danger fw-semibold">Cancel</button>
-                    </form>
+                    {% if order.status in ('pending', 'preparing') %}
+                      <form method="POST" action="{{ url_for('admin_order_status', order_id=order.id) }}" onsubmit="return confirm('Cancel Order #{{ order.id }}? Stock will be restored and wallet refunded if applicable.');">
+                        <button type="submit" name="status" value="cancelled" class="btn btn-sm btn-outline-danger fw-semibold">Cancel</button>
+                      </form>
+                    {% endif %}
                   </div>
-                  {% if order.order_type == 'delivery' or order.status == 'ready' %}
+                  {% if not order.proof_of_delivery %}
                     <form method="POST" action="{{ url_for('admin_order_proof', order_id=order.id) }}" enctype="multipart/form-data" class="mt-2 p-2 rounded border bg-light text-start proof-upload-form" style="max-width:250px;margin-left:auto;">
                       <input type="hidden" name="image_data" class="proof-data-input">
                       <label class="form-label mb-1 fw-semibold" style="font-size:0.72rem;">Proof of Delivery Photo</label>
