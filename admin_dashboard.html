@@ -4,8 +4,10 @@
 {% block content %}
 <div class="row align-items-center mb-4">
   <div class="col-md-8">
-    <h2 class="fw-bold mb-1">Admin Operations Dashboard</h2>
-    <p class="text-muted mb-0">Live monitoring for online orders, kitchen workflow, wallet top-up approvals, and revenue.</p>
+    <h2 class="fw-bold mb-1">Admin Operations Dashboard
+      <span class="badge rounded-pill align-middle ms-2" style="background:var(--cmdi-orange); font-size:0.6em;">{{ active_canteen_name }}</span>
+    </h2>
+    <p class="text-muted mb-0">Live monitoring for online orders, kitchen workflow, wallet top-up approvals, and revenue of {{ active_canteen_name }}.</p>
   </div>
   <div class="col-md-4 text-md-end mt-2 mt-md-0">
     <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2 fs-6">
@@ -211,7 +213,7 @@
   <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
     <div>
       <h5 class="mb-0 fw-bold">System and Database Maintenance</h5>
-      <small class="text-muted">Clean stale logs, repair official dish photos, or clear transaction history.</small>
+      <small class="text-muted">Clean stale logs, repair dish photos, or clear the transaction history of {{ active_canteen_name }}.</small>
     </div>
     <span class="badge bg-light text-dark border">{{ db_type }}</span>
   </div>
@@ -225,9 +227,14 @@
       <button type="submit" class="btn btn-outline-primary btn-sm">Repair Dish Photos</button>
     </form>
     <form method="POST" action="{{ url_for('admin_maintenance') }}"
-          onsubmit="return confirm('Clear all orders, top-up records, notifications, and reset wallet balances to zero? Menu items, admin account, and QR settings are preserved.');">
+          onsubmit="return confirm('Clear all orders, cook-to-order requests and top-up records of {{ active_canteen_name }} only? The other canteen and student wallet balances are NOT changed. Menu items, admin accounts, and QR settings are preserved.');">
       <input type="hidden" name="action" value="clear_transactions">
-      <button type="submit" class="btn btn-outline-danger btn-sm">Clear Transaction History</button>
+      <button type="submit" class="btn btn-outline-danger btn-sm">Clear {{ active_canteen_name }} Transaction History</button>
+    </form>
+    <form method="POST" action="{{ url_for('admin_maintenance') }}"
+          onsubmit="return confirm('Reset ALL student wallet balances to P0.00 and clear all notifications? This affects BOTH canteens.');">
+      <input type="hidden" name="action" value="reset_wallets">
+      <button type="submit" class="btn btn-outline-danger btn-sm">Reset All Wallets to P0 (both canteens)</button>
     </form>
   </div>
 </div>
