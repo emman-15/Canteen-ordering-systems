@@ -2,24 +2,11 @@
 {% block title %}Manage Menu - CMDI Canteen Portal Admin{% endblock %}
 
 {% block content %}
-<div class="row align-items-center mb-4 g-2">
+<div class="row align-items-center mb-4">
   <div class="col-md-8">
-    <h2 class="fw-bold mb-1">Manage Food Menu
-      <span class="badge rounded-pill align-middle ms-2" style="background:var(--cmdi-orange); font-size:0.6em;">{{ active_canteen_name }}</span>
-    </h2>
-    <p class="text-muted mb-0">Add canteen dishes, upload dish photos, update inventory stock, and toggle Ready Now vs Still Cooking. Each canteen has its own menu and stock.</p>
+    <h2 class="fw-bold mb-1">Manage Food Menu</h2>
+    <p class="text-muted mb-0">Add canteen dishes, upload dish photos, update inventory stock, and toggle Ready Now vs Still Cooking.</p>
   </div>
-  {% if copy_sources %}
-    <div class="col-md-4 text-md-end d-flex flex-column align-items-md-end gap-1">
-      {% for src in copy_sources %}
-        <form method="POST" action="{{ url_for('admin_menu_copy') }}"
-              onsubmit="return confirm('Copy dishes from {{ src.name }} into {{ active_canteen_name }}? Dishes with the same name are skipped and the copied stock is set to 0.');">
-          <input type="hidden" name="from_canteen" value="{{ src.id }}">
-          <button type="submit" class="btn btn-outline-primary btn-sm fw-semibold">Copy menu from {{ src.name }} ({{ src.count }} dishes)</button>
-        </form>
-      {% endfor %}
-    </div>
-  {% endif %}
 </div>
 
 <!-- Add New Dish Form Card -->
