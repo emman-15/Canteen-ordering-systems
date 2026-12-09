@@ -8,6 +8,7 @@
     <p class="text-muted mb-0">Live monitoring for online orders, kitchen workflow, wallet top-up approvals, and revenue.</p>
   </div>
   <div class="col-md-4 text-md-end mt-2 mt-md-0">
+    {% if active_canteen %}<span class="badge px-3 py-2 fs-6 me-1" style="background:var(--cmdi-orange);">{{ active_canteen.name }}</span>{% endif %}
     <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2 fs-6">
       Live System Connected
     </span>
@@ -117,11 +118,13 @@
                           <button type="submit" name="status" value="ready" class="btn btn-xs btn-success py-0 px-2" style="font-size:0.74rem;">Ready</button>
                         {% elif o.status == 'preparing' %}
                           <button type="submit" name="status" value="ready" class="btn btn-xs btn-success py-0 px-2" style="font-size:0.74rem;">Ready</button>
-                        {% elif o.status == 'ready' %}
+                        {% elif o.status == 'ready' and o.order_type != 'delivery' %}
                           <button type="submit" name="status" value="completed" class="btn btn-xs btn-success py-0 px-2" style="font-size:0.74rem;">Complete</button>
                         {% endif %}
                       </form>
-                      <a href="{{ url_for('admin_orders') }}#order-{{ o.id }}" class="btn btn-xs btn-outline-secondary py-0 px-2" style="font-size:0.74rem;">Proof</a>
+                      {% if o.order_type == 'delivery' and o.status == 'ready' %}
+                        <a href="{{ url_for('admin_orders') }}#order-{{ o.id }}" class="btn btn-xs btn-outline-secondary py-0 px-2" style="font-size:0.74rem;">Proof</a>
+                      {% endif %}
                       {% if o.status in ('pending', 'preparing') %}
                         <form method="POST" action="{{ url_for('admin_order_status', order_id=o.id) }}" onsubmit="return confirm('Cancel Order #{{ o.id }}?');">
                           <button type="submit" name="status" value="cancelled" class="btn btn-xs btn-outline-danger py-0 px-2" style="font-size:0.74rem;">Cancel</button>
@@ -225,7 +228,7 @@
       <button type="submit" class="btn btn-outline-primary btn-sm">Repair Dish Photos</button>
     </form>
     <form method="POST" action="{{ url_for('admin_maintenance') }}"
-          onsubmit="return confirm('Clear all orders, top-up records, notifications, and reset wallet balances to zero? Menu items, admin account, and QR settings are preserved.');">
+          onsubmit="return confirm('Clear all orders, cook-to-order requests and top-up history of THIS canteen and restore its menu stock to 20? Student wallet balances, accounts, and the other canteen are NOT affected.');">
       <input type="hidden" name="action" value="clear_transactions">
       <button type="submit" class="btn btn-outline-danger btn-sm">Clear Transaction History</button>
     </form>
