@@ -59,8 +59,9 @@ app.config['MAX_CONTENT_LENGTH'] = 4 * 1024 * 1024
 # ---------------------------------------------------------------------------
 CANTEENS = {1: 'Canteen 1', 2: 'Canteen 2'}
 DEFAULT_CANTEEN_ID = 1
-# Set ADMIN_CAN_SWITCH_CANTEEN=0 to lock each admin to their own canteen.
-ADMIN_CAN_SWITCH_CANTEEN = os.environ.get('ADMIN_CAN_SWITCH_CANTEEN', '1').strip() != '0'
+# Each admin is locked to their own canteen. (Set ADMIN_CAN_SWITCH_CANTEEN=1 only if you
+# ever want admins to be able to switch between canteens.)
+ADMIN_CAN_SWITCH_CANTEEN = os.environ.get('ADMIN_CAN_SWITCH_CANTEEN', '0').strip() == '1'
 
 
 def canteen_label(canteen_id):
