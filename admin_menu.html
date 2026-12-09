@@ -4,7 +4,7 @@
 {% block content %}
 <div class="row align-items-center mb-4">
   <div class="col-md-8">
-    <h2 class="fw-bold mb-1">Manage Food Menu</h2>
+    <h2 class="fw-bold mb-1">Manage Food Menu {% if active_canteen %}<span class="badge fs-6 align-middle" style="background:var(--cmdi-orange);">{{ active_canteen.name }}</span>{% endif %}</h2>
     <p class="text-muted mb-0">Add canteen dishes, upload dish photos, update inventory stock, and toggle Ready Now vs Still Cooking.</p>
   </div>
 </div>
@@ -88,8 +88,13 @@
 <div class="card shadow-sm border-0">
   <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
     <h5 class="mb-0 fw-bold">All Menu Items ({{ items|length }})</h5>
-    <input type="text" id="adminMenuSearch" class="form-control form-control-sm" style="max-width: 260px;"
-           placeholder="Search dish or category..." oninput="filterMenuTable()">
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <form id="stockBulkForm" method="POST" action="{{ url_for('admin_menu_stock_bulk') }}" class="m-0">
+        <button type="submit" id="stockBulkBtn" class="btn btn-sm btn-primary fw-semibold" disabled>Update All Quantities</button>
+      </form>
+      <input type="text" id="adminMenuSearch" class="form-control form-control-sm" style="max-width: 260px;"
+             placeholder="Search dish or category..." oninput="filterMenuTable()">
+    </div>
   </div>
   <div class="card-body p-0">
     <div class="table-responsive">
@@ -123,12 +128,9 @@
               </td>
               <td class="fw-bold text-success fs-6">₱{{ '%.2f'|format(item.price) }}</td>
               <td>
-                <form method="POST" action="{{ url_for('admin_menu_stock', item_id=item.id) }}" class="d-flex align-items-center gap-1">
-                  <input type="number" min="0" name="stock" value="{{ item.stock }}"
-                         class="form-control form-control-sm text-center {% if item.stock <= 0 %}border-danger text-danger fw-bold{% elif item.stock <= 5 %}border-warning text-warning-emphasis fw-bold{% endif %}"
-                         style="width: 68px;">
-                  <button type="submit" class="btn btn-sm btn-outline-primary">Save</button>
-                </form>
+                <input type="number" min="0" form="stockBulkForm" name="stock_{{ item.id }}" value="{{ item.stock }}" data-orig="{{ item.stock }}"
+                       class="form-control form-control-sm text-center stock-input {% if item.stock <= 0 %}border-danger text-danger fw-bold{% elif item.stock <= 5 %}border-warning text-warning-emphasis fw-bold{% endif %}"
+                       style="width: 80px;">
                 {% if item.stock <= 0 %}
                   <small class="text-danger fw-semibold">Out of Stock</small>
                 {% elif item.stock <= 5 %}
@@ -229,6 +231,20 @@
 
 {% block scripts %}
 <script>
+(function() {
+  const btn = document.getElementById('stockBulkBtn');
+  document.querySelectorAll('.stock-input').forEach(function(inp) {
+    inp.addEventListener('input', function() {
+      let changed = false;
+      document.querySelectorAll('.stock-input').forEach(function(i) {
+        const diff = i.value !== i.dataset.orig;
+        i.classList.toggle('border-primary', diff);
+        if (diff) changed = true;
+      });
+      btn.disabled = !changed;
+    });
+  });
+})();
 function compressImageFile(file, hiddenInput, previewImg) {
   if (!file || !file.type.startsWith('image/')) return;
   const reader = new FileReader();
