@@ -37,6 +37,24 @@
   </div>
 </div>
 
+{% if canteens and canteens|length > 1 and active_canteen %}
+<div class="card border-0 shadow-sm mb-3">
+  <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center gap-2">
+    <span class="fw-bold" style="color: var(--cmdi-blue);">Select Canteen:</span>
+    {% if current_user and current_user.role == 'admin' %}
+      <span class="badge rounded-pill px-3 py-2" style="background:var(--cmdi-orange);">{{ active_canteen.name }}</span>
+    {% else %}
+      {% for c in canteens %}
+        <form method="POST" action="{{ url_for('switch_canteen', canteen_id=c.id) }}" class="m-0">
+          <button type="submit" class="btn btn-sm fw-semibold {% if c.id == active_canteen.id %}btn-primary{% else %}btn-outline-primary{% endif %}">{{ c.name }}</button>
+        </form>
+      {% endfor %}
+      <span class="small text-muted ms-1">Menu, stock and orders are separate for each canteen.</span>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
 <!-- Category Tabs -->
 <div class="mb-4 d-flex flex-wrap align-items-center gap-1">
   <span class="fw-bold text-muted me-2 mb-2">Filter:</span>
