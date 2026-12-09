@@ -77,6 +77,28 @@
         </ul>
 
         <ul class="navbar-nav align-items-lg-center gap-lg-2">
+          {% if canteens and canteens|length > 1 and active_canteen %}
+            {% if current_user and current_user.role == 'admin' %}
+              <li class="nav-item">
+                <span class="badge rounded-pill px-3 py-2" style="background:var(--cmdi-orange);">{{ active_canteen.name }} Admin</span>
+              </li>
+            {% else %}
+              <li class="nav-item dropdown">
+                <a class="nav-link dropdown-toggle fw-semibold" href="#" role="button" data-bs-toggle="dropdown">
+                  Canteen: {{ active_canteen.name }}
+                </a>
+                <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0" style="border-radius:12px;">
+                  {% for c in canteens %}
+                    <li>
+                      <form method="POST" action="{{ url_for('switch_canteen', canteen_id=c.id) }}" class="m-0">
+                        <button type="submit" class="dropdown-item py-2 {% if c.id == active_canteen.id %}fw-bold active{% endif %}">{{ c.name }}</button>
+                      </form>
+                    </li>
+                  {% endfor %}
+                </ul>
+              </li>
+            {% endif %}
+          {% endif %}
           {% if current_user %}
             <!-- Notifications Dropdown -->
             <li class="nav-item dropdown">
