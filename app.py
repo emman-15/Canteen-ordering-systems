@@ -12,7 +12,6 @@ import urllib.request
 from datetime import datetime, timedelta
 from email.message import EmailMessage
 from functools import wraps
-from urllib.parse import urlparse
 
 import jinja2
 from dotenv import load_dotenv
@@ -52,34 +51,6 @@ app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
 app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'canteen-super-secret-key-2026')
 app.config['MAX_CONTENT_LENGTH'] = 4 * 1024 * 1024
-
-# ---------------------------------------------------------------------------
-# CANTEENS (the institute runs two canteens with separate menus, orders,
-# top-up counters, payment QR settings and admin accounts)
-# ---------------------------------------------------------------------------
-CANTEENS = {1: 'Canteen 1', 2: 'Canteen 2'}
-DEFAULT_CANTEEN_ID = 1
-# Each admin is locked to their own canteen. (Set ADMIN_CAN_SWITCH_CANTEEN=1 only if you
-# ever want admins to be able to switch between canteens.)
-ADMIN_CAN_SWITCH_CANTEEN = os.environ.get('ADMIN_CAN_SWITCH_CANTEEN', '0').strip() == '1'
-
-
-def canteen_label(canteen_id):
-    return CANTEENS.get(canteen_id, f'Canteen {canteen_id}')
-
-
-def payment_key(provider, canteen_id):
-    # Canteen 1 keeps the legacy keys ('gcash', 'maya') so existing data keeps working.
-    if canteen_id == DEFAULT_CANTEEN_ID:
-        return provider
-    return f'{provider}_c{canteen_id}'
-
-
-def default_account_name(canteen_id):
-    if canteen_id == DEFAULT_CANTEEN_ID:
-        return 'CMDI Canteen'
-    return f'CMDI {canteen_label(canteen_id)}'
-
 
 # ---------------------------------------------------------------------------
 # DATABASE CONFIGURATION
@@ -158,7 +129,6 @@ class User(db.Model):
     school_id = db.Column(db.String(60), nullable=True, default='')
     phone = db.Column(db.String(50), nullable=True, default='')
     profile_image = db.Column(db.Text, nullable=True, default='')
-    canteen_id = db.Column(db.Integer, nullable=True)  # admin's home canteen (admins only)
     created_at = db.Column(db.String(50), nullable=False, default=lambda: datetime.utcnow().isoformat())
     orders = db.relationship('Order', backref='user', lazy=True, cascade='all, delete-orphan')
     wallet_transactions = db.relationship('WalletTransaction', backref='user', lazy=True, cascade='all, delete-orphan')
@@ -185,7 +155,6 @@ class WalletTransaction(db.Model):
     provider = db.Column(db.String(50), nullable=False, default='GCash')
     reference_number = db.Column(db.String(100), unique=True, nullable=False)
     xendit_invoice_id = db.Column(db.String(100), nullable=True, default='', index=True)
-    canteen_id = db.Column(db.Integer, nullable=False, default=1)
     status = db.Column(db.String(20), nullable=False, default='pending')
     created_at = db.Column(db.String(50), nullable=False, default=lambda: datetime.utcnow().isoformat())
 
@@ -202,7 +171,6 @@ class MenuItem(db.Model):
     prep_status = db.Column(db.String(20), nullable=False, default='ready')
     image_url = db.Column(db.Text, default='')
     prep_time = db.Column(db.String(30), default='15 mins')
-    canteen_id = db.Column(db.Integer, nullable=False, default=1)
 
 
 class PaymentSetting(db.Model):
@@ -233,7 +201,6 @@ class Order(db.Model):
     proof_of_delivery = db.Column(db.Text, nullable=True, default='')
     proof_note = db.Column(db.String(255), nullable=True, default='')
     delivered_at = db.Column(db.String(50), nullable=True, default='')
-    canteen_id = db.Column(db.Integer, nullable=False, default=1)
     created_at = db.Column(db.String(50), default=lambda: datetime.utcnow().isoformat())
     items = db.relationship('OrderItem', backref='order', lazy=True, cascade='all, delete-orphan')
 
@@ -254,7 +221,6 @@ class CookToOrderRequest(db.Model):
     payment_reference = db.Column(db.String(100), nullable=True, default='')
     xendit_invoice_id = db.Column(db.String(100), nullable=True, default='', index=True)
     status = db.Column(db.String(30), nullable=False, default='requested')
-    canteen_id = db.Column(db.Integer, nullable=False, default=1)
     admin_note = db.Column(db.String(255), nullable=True, default='')
     proof_of_delivery = db.Column(db.Text, nullable=True, default='')
     proof_note = db.Column(db.String(255), nullable=True, default='')
@@ -292,21 +258,6 @@ def init_db():
 
     inspector = db.inspect(db.engine)
     tables = inspector.get_table_names()
-
-    # Two-canteen migration: add canteen_id to existing tables (existing data -> Canteen 1)
-    for tbl_name, quoted_tbl, col_def in (
-        ('user', '"user"', 'INTEGER'),
-        ('wallet_transaction', 'wallet_transaction', 'INTEGER NOT NULL DEFAULT 1'),
-        ('menu_item', 'menu_item', 'INTEGER NOT NULL DEFAULT 1'),
-        ('order', '"order"', 'INTEGER NOT NULL DEFAULT 1'),
-        ('cook_to_order_request', 'cook_to_order_request', 'INTEGER NOT NULL DEFAULT 1'),
-    ):
-        if tbl_name in tables:
-            existing_cols = [c['name'] for c in inspector.get_columns(tbl_name)]
-            if 'canteen_id' not in existing_cols:
-                db.session.execute(db.text(f'ALTER TABLE {quoted_tbl} ADD COLUMN canteen_id {col_def}'))
-                db.session.commit()
-
     if 'user' in tables:
         user_cols = [c['name'] for c in inspector.get_columns('user')]
         if 'school_id' not in user_cols:
@@ -398,21 +349,18 @@ def init_db():
                             ))
                             db.session.commit()
 
-    valid_payment_keys = [payment_key(p, cid) for cid in CANTEENS for p in ('gcash', 'maya')]
     PaymentSetting.query.filter(
-        PaymentSetting.provider.notin_(valid_payment_keys)
+        PaymentSetting.provider.notin_(['gcash', 'maya'])
     ).delete(synchronize_session=False)
-    for cid in CANTEENS:
-        for prov in ('gcash', 'maya'):
-            key = payment_key(prov, cid)
-            if not PaymentSetting.query.filter_by(provider=key).first():
-                db.session.add(PaymentSetting(
-                    provider=key,
-                    account_name=default_account_name(cid),
-                    account_number='',
-                    qr_image='',
-                    updated_at=datetime.utcnow().isoformat(),
-                ))
+    for prov in ('gcash', 'maya'):
+        if not PaymentSetting.query.filter_by(provider=prov).first():
+            db.session.add(PaymentSetting(
+                provider=prov,
+                account_name='CMDI Canteen',
+                account_number='',
+                qr_image='',
+                updated_at=datetime.utcnow().isoformat(),
+            ))
 
     admin_u = User.query.filter_by(email='admin@canteen.com').first()
     if not admin_u:
@@ -420,25 +368,10 @@ def init_db():
             name='Canteen Admin', email='admin@canteen.com',
             password_hash=generate_password_hash('admin123'),
             role='admin', wallet_balance=0.0, school_id='ADMIN-001', phone='0917-111-2222',
-            canteen_id=1, created_at=datetime.utcnow().isoformat()
+            created_at=datetime.utcnow().isoformat()
         ))
-    else:
-        if not admin_u.school_id:
-            admin_u.school_id = 'ADMIN-001'
-        if admin_u.canteen_id is None:
-            admin_u.canteen_id = 1
-
-    # Second canteen admin (Canteen 2). Set ADMIN2_PASSWORD in the environment for production.
-    admin2_u = User.query.filter_by(email='admin2@canteen.com').first()
-    if not admin2_u:
-        db.session.add(User(
-            name='Canteen 2 Admin', email='admin2@canteen.com',
-            password_hash=generate_password_hash(os.environ.get('ADMIN2_PASSWORD', 'admin123')),
-            role='admin', wallet_balance=0.0, school_id='ADMIN-002', phone='',
-            canteen_id=2, created_at=datetime.utcnow().isoformat()
-        ))
-    elif admin2_u.canteen_id is None:
-        admin2_u.canteen_id = 2
+    elif not admin_u.school_id:
+        admin_u.school_id = 'ADMIN-001'
 
     legacy_placeholder = User.query.filter_by(email='student@canteen.com', name='Demo Student').first()
     if legacy_placeholder:
@@ -556,46 +489,8 @@ def current_user():
     return User.query.get(uid) if uid else None
 
 
-def active_canteen_id():
-    """Canteen the current visitor is browsing (students) or managing (admins)."""
-    cid = session.get('canteen_id')
-    if cid not in CANTEENS:
-        cid = None
-    if session.get('role') == 'admin':
-        home = session.get('home_canteen')
-        if home not in CANTEENS:
-            u = current_user()
-            home = u.canteen_id if (u and u.canteen_id in CANTEENS) else DEFAULT_CANTEEN_ID
-            session['home_canteen'] = home
-        if cid is None or (not ADMIN_CAN_SWITCH_CANTEEN and cid != home):
-            cid = home
-        return cid
-    return cid or DEFAULT_CANTEEN_ID
-
-
-def scoped_or_none(model, obj_id):
-    """Fetch a record only if it belongs to the canteen the admin is managing."""
-    obj = model.query.get(obj_id)
-    if obj is None or getattr(obj, 'canteen_id', DEFAULT_CANTEEN_ID) != active_canteen_id():
-        return None
-    return obj
-
-
 def get_cart():
     return session.get('cart', {})
-
-
-def cart_canteen_id(cart=None):
-    """Canteen of the (valid) items already in the cart, or None if the cart has none."""
-    cart = get_cart() if cart is None else cart
-    for item_id_str in cart:
-        try:
-            item = MenuItem.query.get(int(item_id_str))
-        except (TypeError, ValueError):
-            continue
-        if item and item.available and item.stock > 0:
-            return item.canteen_id
-    return None
 
 
 def save_cart(cart):
@@ -655,22 +550,16 @@ def extract_uploaded_image(req):
     return ''
 
 
-def get_payment_settings(canteen_id=None):
-    """GCash / Maya receiving account of a canteen, keyed by plain 'gcash' / 'maya'."""
-    cid = canteen_id or active_canteen_id()
+def get_payment_settings():
     settings = {}
     try:
-        for prov in ('gcash', 'maya'):
-            row = PaymentSetting.query.filter_by(provider=payment_key(prov, cid)).first()
-            if row:
-                settings[prov] = row
+        for row in PaymentSetting.query.all():
+            settings[row.provider] = row
     except Exception:
         pass
     for prov in ('gcash', 'maya'):
         if prov not in settings:
-            settings[prov] = PaymentSetting(provider=payment_key(prov, cid),
-                                            account_name=default_account_name(cid),
-                                            account_number='', qr_image='')
+            settings[prov] = PaymentSetting(provider=prov, account_name='CMDI Canteen', account_number='', qr_image='')
     return settings
 
 
@@ -778,7 +667,6 @@ def _fulfill_xendit_invoice(inv_data):
                 f'Xendit Top-Up (+P{tx.amount:.2f})',
                 f'{tx.user.name} topped up P{tx.amount:.2f} via Xendit {tx.provider} (Ref: {tx.reference_number}).',
                 url_for('admin_topups', tab='history'),
-                canteen_id=tx.canteen_id,
             )
             db.session.commit()
         return True, 'wallet', tx
@@ -798,7 +686,6 @@ def _fulfill_xendit_invoice(inv_data):
                 f'Xendit Paid Order #{order.id}',
                 f'{order.user.name} paid Order #{order.id} (P{order.total:.2f}) via Xendit {order.payment_method.upper()}.',
                 url_for('admin_orders'),
-                canteen_id=order.canteen_id,
             )
             db.session.commit()
         return True, 'order', order
@@ -818,7 +705,6 @@ def _fulfill_xendit_invoice(inv_data):
                 f'Xendit Paid Cook-to-Order #{cook_req.id}',
                 f'{cook_req.user.name} paid Cook-to-Order #{cook_req.id} "{cook_req.dish_name}" (P{cook_req.quoted_price:.2f}) via Xendit {cook_req.payment_method.upper()}.',
                 url_for('admin_cook_to_order'),
-                canteen_id=cook_req.canteen_id,
             )
             db.session.commit()
         return True, 'cook_to_order', cook_req
@@ -837,12 +723,8 @@ def add_notification(user_id, title, message, link=''):
     ))
 
 
-def notify_admins(title, message, link='', canteen_id=None):
-    query = User.query.filter_by(role='admin')
-    if canteen_id is not None:
-        query = query.filter(db.or_(User.canteen_id == canteen_id, User.canteen_id.is_(None)))
-        message = f'[{canteen_label(canteen_id)}] {message}'
-    for adm in query.all():
+def notify_admins(title, message, link=''):
+    for adm in User.query.filter_by(role='admin').all():
         add_notification(adm.id, title, message, link)
 
 
@@ -854,12 +736,10 @@ def inject_globals():
     pending_cook_orders_count = 0
     notifications = []
     unread_notifications_count = 0
-    cid = active_canteen_id()
     if session.get('role') == 'admin':
         try:
-            pending_topups_count = WalletTransaction.query.filter_by(status='pending', canteen_id=cid).count()
+            pending_topups_count = WalletTransaction.query.filter_by(status='pending').count()
             pending_cook_orders_count = CookToOrderRequest.query.filter(
-                CookToOrderRequest.canteen_id == cid,
                 CookToOrderRequest.status.in_(['requested', 'quoted', 'cooking', 'ready'])
             ).count()
         except Exception:
@@ -893,11 +773,6 @@ def inject_globals():
         gateway_mode=gw_mode,
         db_type=app.config.get('DB_TYPE', 'Database'),
         now_year=datetime.utcnow().year,
-        canteens=CANTEENS,
-        active_canteen_id=cid,
-        active_canteen_name=canteen_label(cid),
-        can_switch_canteen=(session.get('role') != 'admin' or ADMIN_CAN_SWITCH_CANTEEN),
-        canteen_label=canteen_label,
     )
 
 
@@ -1015,10 +890,6 @@ def login():
             session['user_id'] = user.id
             session['role'] = user.role
             session['name'] = user.name
-            if user.role == 'admin':
-                home = user.canteen_id if user.canteen_id in CANTEENS else DEFAULT_CANTEEN_ID
-                session['home_canteen'] = home
-                session['canteen_id'] = home
             flash(f'Welcome back, {user.name}!', 'success')
             return redirect(url_for('admin_dashboard') if user.role == 'admin' else url_for('menu'))
         flash('Invalid User ID or password.', 'danger')
@@ -1180,29 +1051,6 @@ def send_reset_email(to_email, user_name, code):
     return False, ' | '.join(errors) if errors else 'Email service is not configured.'
 
 
-@app.route('/canteen/switch/<int:canteen_id>', methods=['POST'])
-def switch_canteen(canteen_id):
-    is_admin = session.get('role') == 'admin'
-    fallback = url_for('admin_dashboard') if is_admin else url_for('menu')
-    if canteen_id not in CANTEENS:
-        flash('Unknown canteen.', 'danger')
-        return redirect(fallback)
-    if is_admin and not ADMIN_CAN_SWITCH_CANTEEN:
-        active_canteen_id()  # make sure home canteen is stored in the session
-        if canteen_id != session.get('home_canteen'):
-            flash('Your admin account is limited to its own canteen.', 'warning')
-            return redirect(fallback)
-    session['canteen_id'] = canteen_id
-    flash(f'Now {"managing" if is_admin else "ordering from"} {canteen_label(canteen_id)}.', 'success')
-    ref = request.referrer or ''
-    if ref.startswith(request.host_url):
-        path = urlparse(ref).path
-        if path == '/menu':
-            return redirect(url_for('menu'))
-        return redirect(ref)
-    return redirect(fallback)
-
-
 @app.route('/logout')
 def logout():
     session.clear()
@@ -1318,8 +1166,7 @@ def menu():
     search_query = request.args.get('q', '').strip()
     append_mode = request.args.get('add') == '1'
     ready_only = request.args.get('ready') == '1'
-    cid = active_canteen_id()
-    query = MenuItem.query.filter_by(canteen_id=cid)
+    query = MenuItem.query
     if category_filter and category_filter != 'All':
         query = query.filter_by(category=category_filter)
     if ready_only:
@@ -1333,7 +1180,7 @@ def menu():
         MenuItem.category,
         MenuItem.name
     ).all()
-    all_categories = [c[0] for c in db.session.query(MenuItem.category).filter(MenuItem.canteen_id == cid).distinct().order_by(MenuItem.category).all()]
+    all_categories = [c[0] for c in db.session.query(MenuItem.category).distinct().order_by(MenuItem.category).all()]
     return render_template('menu.html', items=items, categories=all_categories,
                            active_category=category_filter or 'All', search_query=search_query,
                            append_mode=append_mode, ready_only=ready_only)
@@ -1343,13 +1190,6 @@ def _add_item_to_cart(item_id, qty, reset_cart=False):
     item = MenuItem.query.get(item_id)
     if not item or not item.available or item.stock <= 0:
         return False, None, 'That item is currently out of stock or unavailable.'
-    if not reset_cart:
-        existing_cid = cart_canteen_id()
-        if existing_cid is not None and existing_cid != item.canteen_id:
-            return False, None, (
-                f'Your cart already has items from {canteen_label(existing_cid)}. '
-                f'Check out or remove them first before ordering from {canteen_label(item.canteen_id)}.'
-            )
     cart = {} if reset_cart else get_cart()
     key = str(item_id)
     new_qty = cart.get(key, 0) + qty
@@ -1430,45 +1270,6 @@ def update_checkout_item(item_id):
     return redirect(url_for('checkout') if cart else url_for('menu'))
 
 
-@app.route('/checkout/update-all', methods=['POST'])
-@login_required
-def update_checkout_all():
-    cart = get_cart()
-    changed = 0
-    for key in list(cart.keys()):
-        raw_qty = request.form.get(f'qty_{key}')
-        if raw_qty is None:
-            continue
-        try:
-            qty = int(raw_qty)
-        except ValueError:
-            continue
-        if qty <= 0:
-            cart.pop(key, None)
-            changed += 1
-            continue
-        try:
-            item = MenuItem.query.get(int(key))
-        except ValueError:
-            item = None
-        if not item or not item.available or item.stock <= 0:
-            cart.pop(key, None)
-            flash('An item in your cart is no longer available and was removed.', 'warning')
-            continue
-        if qty > item.stock:
-            flash(f'Only {item.stock} left in stock for "{item.name}".', 'warning')
-            qty = item.stock
-        if cart.get(key) != qty:
-            cart[key] = qty
-            changed += 1
-    save_cart(cart)
-    if changed:
-        flash('Cart updated.', 'success')
-    else:
-        flash('No quantity changes to save.', 'info')
-    return redirect(url_for('checkout') if cart else url_for('menu'))
-
-
 @app.route('/checkout/remove/<int:item_id>', methods=['POST'])
 @login_required
 def remove_checkout_item(item_id):
@@ -1495,10 +1296,8 @@ def checkout():
             subtotal = item.price * qty
             total += subtotal
             line_items.append({'item': item, 'qty': qty, 'subtotal': subtotal})
-        order_cid = line_items[0]['item'].canteen_id if line_items else active_canteen_id()
         return render_template('cart.html', line_items=line_items, total=total,
-                               cart_canteen_id=order_cid,
-                               payment_settings=get_payment_settings(order_cid))
+                               payment_settings=get_payment_settings())
 
     if not cart_data:
         flash('Please select an item from the menu first.', 'warning')
@@ -1534,11 +1333,6 @@ def checkout():
         flash('Selected items are out of stock or unavailable.', 'danger')
         save_cart({})
         return redirect(url_for('menu'))
-    order_canteen_ids = {m.canteen_id for m, _ in menu_items_to_deduct}
-    if len(order_canteen_ids) > 1:
-        flash('One order can only contain items from a single canteen. Please remove the items from the other canteen.', 'danger')
-        return redirect(url_for('checkout'))
-    order_canteen_id = order_canteen_ids.pop()
     total = round(total, 2)
 
     payment_status = 'paid'
@@ -1598,7 +1392,6 @@ def checkout():
                 f'Low Stock: {m_item.name}',
                 f'"{m_item.name}" now has {m_item.stock} serving(s) left.',
                 url_for('admin_menu'),
-                canteen_id=m_item.canteen_id,
             )
 
     if payment_method == 'wallet':
@@ -1626,7 +1419,6 @@ def checkout():
         delivery_location=delivery_location if order_type == 'delivery' else '',
         special_instructions=special_instructions,
         cook_to_order=cook_to_order,
-        canteen_id=order_canteen_id,
         created_at=datetime.utcnow().isoformat()
     )
     db.session.add(new_order)
@@ -1663,7 +1455,6 @@ def checkout():
                     f'Low Stock: {m_item.name}',
                     f'"{m_item.name}" now has {m_item.stock} serving(s) left.',
                     url_for('admin_menu'),
-                    canteen_id=m_item.canteen_id,
                 )
         db.session.commit()
         save_cart({})
@@ -1681,7 +1472,6 @@ def checkout():
         f'New Order #{new_order.id}',
         f'{user.name} placed a {service_label} order (P{total:.2f}{ref_note}).',
         url_for('admin_orders'),
-        canteen_id=new_order.canteen_id,
     )
     db.session.commit()
     save_cart({})
@@ -1732,7 +1522,7 @@ def order_pay(order_id):
         db.session.commit()
         return redirect(inv_url)
 
-    setting = get_payment_settings(order.canteen_id).get(order.payment_method)
+    setting = get_payment_settings().get(order.payment_method)
     if request.method == 'POST':
         if order.status == 'cancelled':
             flash('This order was cancelled.', 'warning')
@@ -1762,7 +1552,6 @@ def order_pay(order_id):
             f'Payment Received for Order #{order.id}',
             f'{user.name} paid Order #{order.id} (P{order.total:.2f}) via {order.payment_method.upper()} (Ref: {payment_reference}).',
             url_for('admin_orders'),
-            canteen_id=order.canteen_id,
         )
         db.session.commit()
         flash(f'{order.payment_method.upper()} payment confirmed (Ref: {payment_reference}) for Order #{order.id}!', 'success')
@@ -1826,7 +1615,6 @@ def cancel_order(order_id):
         f'Order #{order.id} Cancelled',
         f'{user.name} cancelled Order #{order.id}.',
         url_for('admin_orders'),
-        canteen_id=order.canteen_id,
     )
     db.session.commit()
     return redirect(url_for('orders'))
@@ -1872,7 +1660,6 @@ def cook_to_order():
             payment_method='wallet',
             payment_status='unpaid',
             status='requested',
-            canteen_id=active_canteen_id(),
             created_at=datetime.utcnow().isoformat(),
         )
         db.session.add(pr)
@@ -1881,7 +1668,6 @@ def cook_to_order():
             f'New Cook-to-Order Request #{pr.id}',
             f'{user.name} requested "{dish_name}" x{servings} ({preferred_time}).',
             url_for('admin_cook_to_order'),
-            canteen_id=pr.canteen_id,
         )
         db.session.commit()
         flash(f'Cook-to-Order Request #{pr.id} submitted! Wait for the kitchen price quote before paying.', 'success')
@@ -1971,7 +1757,6 @@ def cook_to_order_pay(req_id):
             f'Cook-to-Order #{pr.id} Paid (Wallet)',
             f'{user.name} paid P{amount:.2f} via Wallet for Cook-to-Order #{pr.id} "{pr.dish_name}".',
             url_for('admin_cook_to_order'),
-            canteen_id=pr.canteen_id,
         )
         db.session.commit()
         flash(f'Cook-to-Order #{pr.id} paid via CMDI Wallet (P{amount:.2f})!', 'success')
@@ -2025,7 +1810,6 @@ def cook_to_order_pay(req_id):
             f'Cook-to-Order #{pr.id} Paid ({payment_method.upper()})',
             f'{user.name} paid P{amount:.2f} via {payment_method.upper()} (Ref: {payment_reference}) for "{pr.dish_name}".',
             url_for('admin_cook_to_order'),
-            canteen_id=pr.canteen_id,
         )
         db.session.commit()
         flash(f'Cook-to-Order #{pr.id} payment confirmed (Ref: {payment_reference})!', 'success')
@@ -2037,7 +1821,6 @@ def cook_to_order_pay(req_id):
         f'Cook-to-Order #{pr.id} Confirmed (Cash)',
         f'{user.name} confirmed Cash on Pickup/Delivery for Cook-to-Order #{pr.id} "{pr.dish_name}" (P{amount:.2f}).',
         url_for('admin_cook_to_order'),
-        canteen_id=pr.canteen_id,
     )
     db.session.commit()
     flash(f'Cook-to-Order #{pr.id} set to Cash on Pickup / Delivery.', 'info')
@@ -2066,7 +1849,6 @@ def cook_to_order_cancel(req_id):
         f'Cook-to-Order #{pr.id} Cancelled',
         f'{user.name} cancelled Cook-to-Order Request #{pr.id} "{pr.dish_name}".',
         url_for('admin_cook_to_order', tab='history'),
-        canteen_id=pr.canteen_id,
     )
     db.session.commit()
     return redirect(url_for('cook_to_order'))
@@ -2080,7 +1862,6 @@ def cook_to_order_cancel(req_id):
 @login_required
 def wallet():
     user = current_user()
-    cid = active_canteen_id()
     if request.method == 'POST':
         try:
             amount = float(request.form.get('amount', 0))
@@ -2100,7 +1881,6 @@ def wallet():
             flash('Please enter a valid amount between P1.00 and P10,000.00.', 'danger')
         elif provider in ('GCash', 'Maya') and active_gw == 'xendit':
             tx = WalletTransaction(
-                canteen_id=cid,
                 user_id=user.id,
                 amount=amount,
                 provider=provider,
@@ -2142,7 +1922,6 @@ def wallet():
             else:
                 user.wallet_balance += amount
                 db.session.add(WalletTransaction(
-                    canteen_id=cid,
                     user_id=user.id,
                     amount=amount,
                     provider=provider,
@@ -2160,7 +1939,6 @@ def wallet():
                     f'Wallet Top-Up (+P{amount:.2f})',
                     f'{user.name} topped up P{amount:.2f} via {provider} (Ref: {reference_number}).',
                     url_for('admin_topups', tab='history'),
-                    canteen_id=cid,
                 )
                 db.session.commit()
                 flash(f'Top-up of P{amount:.2f} via {provider} (Ref: {reference_number}) credited automatically to your wallet!', 'success')
@@ -2175,7 +1953,6 @@ def wallet():
             else:
                 db_ref = reference_number if reference_number else f'CASH-{secrets.token_hex(4).upper()}'
                 db.session.add(WalletTransaction(
-                    canteen_id=cid,
                     user_id=user.id,
                     amount=amount,
                     provider='Cash',
@@ -2187,7 +1964,6 @@ def wallet():
                     'New Cash Top-Up Request',
                     f'{user.name} requested P{amount:.2f} via Cash (Counter).',
                     url_for('admin_topups'),
-                    canteen_id=cid,
                 )
                 db.session.commit()
                 flash(f'Cash top-up request for P{amount:.2f} submitted! Please pay at the canteen counter for approval.', 'info')
@@ -2311,20 +2087,19 @@ def xendit_webhook():
 @login_required
 @admin_required
 def admin_dashboard():
-    cid = active_canteen_id()
     total_users = User.query.filter_by(role='user').count()
-    total_items = MenuItem.query.filter_by(canteen_id=cid).count()
-    total_orders = Order.query.filter_by(canteen_id=cid).count()
-    pending_orders = Order.query.filter(Order.canteen_id == cid, Order.status.in_(['pending', 'preparing'])).count()
-    total_topups = WalletTransaction.query.filter_by(canteen_id=cid).count()
-    pending_topups = WalletTransaction.query.filter_by(status='pending', canteen_id=cid).count()
+    total_items = MenuItem.query.count()
+    total_orders = Order.query.count()
+    pending_orders = Order.query.filter(Order.status.in_(['pending', 'preparing'])).count()
+    total_topups = WalletTransaction.query.count()
+    pending_topups = WalletTransaction.query.filter_by(status='pending').count()
     total_topup_amount = float(
         db.session.query(db.func.coalesce(db.func.sum(WalletTransaction.amount), 0.0))
-        .filter(WalletTransaction.status == 'approved', WalletTransaction.canteen_id == cid).scalar() or 0.0
+        .filter(WalletTransaction.status == 'approved').scalar() or 0.0
     )
-    revenue = float(db.session.query(db.func.coalesce(db.func.sum(Order.total), 0.0)).filter(Order.status != 'cancelled', Order.canteen_id == cid).scalar() or 0.0)
-    recent_orders = Order.query.filter(Order.canteen_id == cid, Order.status.in_(['pending', 'preparing', 'ready'])).order_by(Order.created_at.desc()).limit(8).all()
-    recent_topups = WalletTransaction.query.filter_by(status='pending', canteen_id=cid).order_by(WalletTransaction.created_at.desc()).limit(6).all()
+    revenue = float(db.session.query(db.func.coalesce(db.func.sum(Order.total), 0.0)).filter(Order.status != 'cancelled').scalar() or 0.0)
+    recent_orders = Order.query.filter(Order.status.in_(['pending', 'preparing', 'ready'])).order_by(Order.created_at.desc()).limit(8).all()
+    recent_topups = WalletTransaction.query.filter_by(status='pending').order_by(WalletTransaction.created_at.desc()).limit(6).all()
     return render_template('admin_dashboard.html',
                            total_users=total_users, total_items=total_items,
                            total_orders=total_orders, pending_orders=pending_orders,
@@ -2338,7 +2113,6 @@ def admin_dashboard():
 @login_required
 @admin_required
 def admin_topups():
-    cid = active_canteen_id()
     tab = request.args.get('tab', '').strip().lower()
     status_filter = request.args.get('status', 'all').strip().lower()
     if not tab:
@@ -2347,18 +2121,18 @@ def admin_topups():
         tab = 'pending'
 
     if tab == 'pending':
-        query = WalletTransaction.query.filter_by(status='pending', canteen_id=cid)
+        query = WalletTransaction.query.filter_by(status='pending')
         status_filter = 'pending'
     else:
         if status_filter in ('approved', 'rejected'):
-            query = WalletTransaction.query.filter_by(status=status_filter, canteen_id=cid)
+            query = WalletTransaction.query.filter_by(status=status_filter)
         else:
-            query = WalletTransaction.query.filter(WalletTransaction.canteen_id == cid, WalletTransaction.status.in_(['approved', 'rejected']))
+            query = WalletTransaction.query.filter(WalletTransaction.status.in_(['approved', 'rejected']))
             status_filter = 'all'
 
     transactions = query.order_by(WalletTransaction.created_at.desc()).all()
-    pending_count = WalletTransaction.query.filter_by(status='pending', canteen_id=cid).count()
-    history_count = WalletTransaction.query.filter(WalletTransaction.canteen_id == cid, WalletTransaction.status.in_(['approved', 'rejected'])).count()
+    pending_count = WalletTransaction.query.filter_by(status='pending').count()
+    history_count = WalletTransaction.query.filter(WalletTransaction.status.in_(['approved', 'rejected'])).count()
     return render_template('admin_topups.html',
                            transactions=transactions,
                            active_tab=tab,
@@ -2376,12 +2150,11 @@ def admin_payment_settings():
     if provider not in ('gcash', 'maya'):
         flash('Invalid payment provider.', 'danger')
         return redirect(url_for('admin_topups'))
-    cid = active_canteen_id()
-    setting = PaymentSetting.query.filter_by(provider=payment_key(provider, cid)).first()
+    setting = PaymentSetting.query.filter_by(provider=provider).first()
     if not setting:
-        setting = PaymentSetting(provider=payment_key(provider, cid))
+        setting = PaymentSetting(provider=provider)
         db.session.add(setting)
-    setting.account_name = request.form.get('account_name', '').strip() or default_account_name(cid)
+    setting.account_name = request.form.get('account_name', '').strip() or 'CMDI Canteen'
     setting.account_number = request.form.get('account_number', '').strip()
     img = extract_uploaded_image(request)
     if img:
@@ -2390,7 +2163,7 @@ def admin_payment_settings():
         setting.qr_image = ''
     setting.updated_at = datetime.utcnow().isoformat()
     db.session.commit()
-    flash(f'Saved {provider.upper()} QR & account details for {canteen_label(cid)}!', 'success')
+    flash(f'Saved {provider.upper()} QR & account details!', 'success')
     return redirect(request.referrer or url_for('admin_topups'))
 
 
@@ -2398,7 +2171,7 @@ def admin_payment_settings():
 @login_required
 @admin_required
 def admin_topup_approve(tx_id):
-    tx = scoped_or_none(WalletTransaction, tx_id)
+    tx = WalletTransaction.query.get(tx_id)
     if not tx:
         flash('Top-up request not found.', 'danger')
     elif tx.status != 'pending':
@@ -2421,7 +2194,7 @@ def admin_topup_approve(tx_id):
 @login_required
 @admin_required
 def admin_topup_reject(tx_id):
-    tx = scoped_or_none(WalletTransaction, tx_id)
+    tx = WalletTransaction.query.get(tx_id)
     if not tx:
         flash('Top-up request not found.', 'danger')
     elif tx.status != 'pending':
@@ -2443,7 +2216,6 @@ def admin_topup_reject(tx_id):
 @login_required
 @admin_required
 def admin_orders():
-    cid = active_canteen_id()
     tab = request.args.get('tab', '').strip().lower()
     status_filter = request.args.get('status', 'all').strip().lower()
     type_filter = request.args.get('type', 'all').strip().lower()
@@ -2453,13 +2225,13 @@ def admin_orders():
         tab = 'active'
 
     if tab == 'active':
-        query = Order.query.filter(Order.canteen_id == cid, Order.status.in_(['pending', 'preparing', 'ready']))
+        query = Order.query.filter(Order.status.in_(['pending', 'preparing', 'ready']))
         if status_filter in ('pending', 'preparing', 'ready'):
             query = query.filter_by(status=status_filter)
         else:
             status_filter = 'all'
     else:
-        query = Order.query.filter(Order.canteen_id == cid, Order.status.in_(['completed', 'cancelled']))
+        query = Order.query.filter(Order.status.in_(['completed', 'cancelled']))
         if status_filter in ('completed', 'cancelled'):
             query = query.filter_by(status=status_filter)
         else:
@@ -2470,8 +2242,8 @@ def admin_orders():
     else:
         type_filter = 'all'
 
-    active_count = Order.query.filter(Order.canteen_id == cid, Order.status.in_(['pending', 'preparing', 'ready'])).count()
-    history_count = Order.query.filter(Order.canteen_id == cid, Order.status.in_(['completed', 'cancelled'])).count()
+    active_count = Order.query.filter(Order.status.in_(['pending', 'preparing', 'ready'])).count()
+    history_count = Order.query.filter(Order.status.in_(['completed', 'cancelled'])).count()
     order_list = query.order_by(Order.created_at.desc()).all()
     return render_template('admin_orders.html',
                            orders=order_list,
@@ -2486,9 +2258,8 @@ def admin_orders():
 @login_required
 @admin_required
 def api_admin_orders_summary():
-    cid = active_canteen_id()
-    active = Order.query.filter(Order.canteen_id == cid, Order.status.in_(['pending', 'preparing', 'ready'])).order_by(Order.id.desc()).all()
-    pending_topups = WalletTransaction.query.filter_by(status='pending', canteen_id=cid).count()
+    active = Order.query.filter(Order.status.in_(['pending', 'preparing', 'ready'])).order_by(Order.id.desc()).all()
+    pending_topups = WalletTransaction.query.filter_by(status='pending').count()
     return jsonify({
         'active_count': len(active),
         'pending_topups': pending_topups,
@@ -2500,7 +2271,7 @@ def api_admin_orders_summary():
 @login_required
 @admin_required
 def admin_order_status(order_id):
-    order = scoped_or_none(Order, order_id)
+    order = Order.query.get(order_id)
     new_status = request.form.get('status')
     if order and new_status in ('pending', 'preparing', 'ready', 'completed', 'cancelled'):
         if new_status == 'cancelled' and order.status in ('ready', 'completed'):
@@ -2531,7 +2302,7 @@ def admin_order_status(order_id):
 @login_required
 @admin_required
 def admin_order_verify_payment(order_id):
-    order = scoped_or_none(Order, order_id)
+    order = Order.query.get(order_id)
     if not order:
         flash('Order not found.', 'danger')
     elif order.status == 'cancelled':
@@ -2556,7 +2327,7 @@ def admin_order_verify_payment(order_id):
 @login_required
 @admin_required
 def admin_order_proof(order_id):
-    order = scoped_or_none(Order, order_id)
+    order = Order.query.get(order_id)
     if not order:
         flash('Order not found.', 'danger')
         return redirect(url_for('admin_orders'))
@@ -2588,49 +2359,9 @@ def admin_order_proof(order_id):
 @login_required
 @admin_required
 def admin_menu():
-    cid = active_canteen_id()
-    items = MenuItem.query.filter_by(canteen_id=cid).order_by(MenuItem.category, MenuItem.name).all()
-    categories = [c[0] for c in db.session.query(MenuItem.category).filter(MenuItem.canteen_id == cid).distinct().all()]
-    copy_sources = []
-    for other_id, other_name in CANTEENS.items():
-        if other_id == cid:
-            continue
-        count = MenuItem.query.filter_by(canteen_id=other_id).count()
-        if count:
-            copy_sources.append({'id': other_id, 'name': other_name, 'count': count})
-    return render_template('admin_menu.html', items=items, categories=categories, copy_sources=copy_sources)
-
-
-@app.route('/admin/menu/copy', methods=['POST'])
-@login_required
-@admin_required
-def admin_menu_copy():
-    cid = active_canteen_id()
-    try:
-        source_id = int(request.form.get('from_canteen', 0))
-    except ValueError:
-        source_id = 0
-    if source_id not in CANTEENS or source_id == cid:
-        flash('Please choose another canteen to copy the menu from.', 'danger')
-        return redirect(url_for('admin_menu'))
-    existing = {(m.name or '').strip().lower() for m in MenuItem.query.filter_by(canteen_id=cid).all()}
-    copied = 0
-    for m in MenuItem.query.filter_by(canteen_id=source_id).all():
-        if (m.name or '').strip().lower() in existing:
-            continue
-        db.session.add(MenuItem(
-            name=m.name, description=m.description, price=m.price, category=m.category,
-            available=m.available, stock=0, prep_status=m.prep_status,
-            image_url=m.image_url, prep_time=m.prep_time, canteen_id=cid,
-        ))
-        copied += 1
-    db.session.commit()
-    flash(
-        f'Copied {copied} dish(es) from {canteen_label(source_id)} to {canteen_label(cid)}. '
-        'Stock was set to 0 - please set the stock for each dish before opening orders.',
-        'success',
-    )
-    return redirect(url_for('admin_menu'))
+    items = MenuItem.query.order_by(MenuItem.category, MenuItem.name).all()
+    categories = [c[0] for c in db.session.query(MenuItem.category).distinct().all()]
+    return render_template('admin_menu.html', items=items, categories=categories)
 
 
 @app.route('/admin/menu/add', methods=['POST'])
@@ -2665,8 +2396,7 @@ def admin_menu_add():
     db.session.add(MenuItem(name=name, description=description, price=price,
                              category=category, available=True, stock=stock,
                              prep_status=prep_status,
-                             image_url=image_src or default_cat_img, prep_time=prep_time,
-                             canteen_id=active_canteen_id()))
+                             image_url=image_src or default_cat_img, prep_time=prep_time))
     db.session.commit()
     flash(f'Added "{name}" (Stock: {stock}) to the menu.', 'success')
     return redirect(url_for('admin_menu'))
@@ -2676,7 +2406,7 @@ def admin_menu_add():
 @login_required
 @admin_required
 def admin_menu_prep_status(item_id):
-    item = scoped_or_none(MenuItem, item_id)
+    item = MenuItem.query.get(item_id)
     if not item:
         flash('Menu item not found.', 'danger')
         return redirect(url_for('admin_menu'))
@@ -2694,7 +2424,7 @@ def admin_menu_prep_status(item_id):
 @login_required
 @admin_required
 def admin_menu_stock(item_id):
-    item = scoped_or_none(MenuItem, item_id)
+    item = MenuItem.query.get(item_id)
     if not item:
         flash('Menu item not found.', 'danger')
         return redirect(url_for('admin_menu'))
@@ -2713,7 +2443,7 @@ def admin_menu_stock(item_id):
 @login_required
 @admin_required
 def admin_menu_image(item_id):
-    item = scoped_or_none(MenuItem, item_id)
+    item = MenuItem.query.get(item_id)
     if not item:
         flash('Menu item not found.', 'danger')
         return redirect(url_for('admin_menu'))
@@ -2731,7 +2461,7 @@ def admin_menu_image(item_id):
 @login_required
 @admin_required
 def admin_menu_toggle(item_id):
-    item = scoped_or_none(MenuItem, item_id)
+    item = MenuItem.query.get(item_id)
     if item:
         status = request.form.get('status', '').strip().lower()
         if status == 'available':
@@ -2749,7 +2479,7 @@ def admin_menu_toggle(item_id):
 @login_required
 @admin_required
 def admin_menu_delete(item_id):
-    item = scoped_or_none(MenuItem, item_id)
+    item = MenuItem.query.get(item_id)
     if item:
         OrderItem.query.filter_by(menu_item_id=item.id).update({'menu_item_id': None})
         db.session.delete(item)
@@ -2762,17 +2492,15 @@ def admin_menu_delete(item_id):
 @login_required
 @admin_required
 def admin_users():
-    cid = active_canteen_id()
     tab = request.args.get('tab', 'students').strip().lower()
     if tab not in ('students', 'history'):
         tab = 'students'
     users = User.query.filter_by(role='user').order_by(User.name).all()
     latest_txs = {}
     for u in users:
-        latest_tx = WalletTransaction.query.filter_by(user_id=u.id, canteen_id=cid).order_by(WalletTransaction.id.desc()).first()
+        latest_tx = WalletTransaction.query.filter_by(user_id=u.id).order_by(WalletTransaction.id.desc()).first()
         latest_txs[u.id] = latest_tx
     history_txs = WalletTransaction.query.filter(
-        WalletTransaction.canteen_id == cid,
         WalletTransaction.status.in_(['approved', 'rejected'])
     ).order_by(WalletTransaction.id.desc()).all()
     return render_template('admin_users.html',
@@ -2787,7 +2515,6 @@ def admin_users():
 @login_required
 @admin_required
 def admin_user_topup(user_id):
-    cid = active_canteen_id()
     user = User.query.get(user_id)
     try:
         amount = float(request.form.get('amount', 0))
@@ -2806,7 +2533,6 @@ def admin_user_topup(user_id):
         db_ref = reference_number if reference_number else f'CASH-{secrets.token_hex(4).upper()}'
         user.wallet_balance += amount
         db.session.add(WalletTransaction(
-            canteen_id=cid,
             user_id=user.id,
             amount=amount,
             provider='Admin Counter',
@@ -2830,18 +2556,17 @@ def admin_user_topup(user_id):
 @login_required
 @admin_required
 def admin_cook_to_order():
-    cid = active_canteen_id()
     tab = request.args.get('tab', 'active').strip().lower()
     if tab not in ('active', 'history'):
         tab = 'active'
     active_statuses = ['requested', 'quoted', 'cooking', 'ready']
     history_statuses = ['completed', 'declined', 'cancelled']
     if tab == 'active':
-        query = CookToOrderRequest.query.filter(CookToOrderRequest.canteen_id == cid, CookToOrderRequest.status.in_(active_statuses))
+        query = CookToOrderRequest.query.filter(CookToOrderRequest.status.in_(active_statuses))
     else:
-        query = CookToOrderRequest.query.filter(CookToOrderRequest.canteen_id == cid, CookToOrderRequest.status.in_(history_statuses))
-    active_count = CookToOrderRequest.query.filter(CookToOrderRequest.canteen_id == cid, CookToOrderRequest.status.in_(active_statuses)).count()
-    history_count = CookToOrderRequest.query.filter(CookToOrderRequest.canteen_id == cid, CookToOrderRequest.status.in_(history_statuses)).count()
+        query = CookToOrderRequest.query.filter(CookToOrderRequest.status.in_(history_statuses))
+    active_count = CookToOrderRequest.query.filter(CookToOrderRequest.status.in_(active_statuses)).count()
+    history_count = CookToOrderRequest.query.filter(CookToOrderRequest.status.in_(history_statuses)).count()
     return render_template('admin_cook_to_order.html',
                            requests_list=query.order_by(CookToOrderRequest.id.desc()).all(),
                            active_tab=tab,
@@ -2853,7 +2578,7 @@ def admin_cook_to_order():
 @login_required
 @admin_required
 def admin_cook_to_order_quote(req_id):
-    pr = scoped_or_none(CookToOrderRequest, req_id)
+    pr = CookToOrderRequest.query.get(req_id)
     if not pr:
         flash('Cook-to-Order request not found.', 'danger')
         return redirect(url_for('admin_cook_to_order'))
@@ -2888,7 +2613,7 @@ def admin_cook_to_order_quote(req_id):
 @login_required
 @admin_required
 def admin_cook_to_order_status(req_id):
-    pr = scoped_or_none(CookToOrderRequest, req_id)
+    pr = CookToOrderRequest.query.get(req_id)
     if not pr:
         flash('Cook-to-Order request not found.', 'danger')
         return redirect(url_for('admin_cook_to_order'))
@@ -2951,7 +2676,7 @@ def admin_cook_to_order_status(req_id):
 @login_required
 @admin_required
 def admin_cook_to_order_verify_payment(req_id):
-    pr = scoped_or_none(CookToOrderRequest, req_id)
+    pr = CookToOrderRequest.query.get(req_id)
     if not pr:
         flash('Cook-to-Order request not found.', 'danger')
         return redirect(url_for('admin_cook_to_order'))
@@ -2974,7 +2699,7 @@ def admin_cook_to_order_verify_payment(req_id):
 @login_required
 @admin_required
 def admin_cook_to_order_proof(req_id):
-    pr = scoped_or_none(CookToOrderRequest, req_id)
+    pr = CookToOrderRequest.query.get(req_id)
     if not pr:
         flash('Cook-to-Order request not found.', 'danger')
         return redirect(url_for('admin_cook_to_order'))
@@ -3066,28 +2791,24 @@ def admin_maintenance():
         db.session.commit()
         flash(f'Repaired {updated} dish image(s) to official server photos.', 'success')
     elif action == 'clear_transactions':
-        # Only the canteen currently being managed is cleared; the other canteen is untouched.
-        cid = active_canteen_id()
-        order_ids = db.session.query(Order.id).filter(Order.canteen_id == cid)
-        OrderItem.query.filter(OrderItem.order_id.in_(order_ids)).delete(synchronize_session=False)
-        Order.query.filter_by(canteen_id=cid).delete(synchronize_session=False)
-        CookToOrderRequest.query.filter_by(canteen_id=cid).delete(synchronize_session=False)
-        WalletTransaction.query.filter_by(canteen_id=cid).delete(synchronize_session=False)
-        for item in MenuItem.query.filter_by(canteen_id=cid).all():
+        OrderItem.query.delete(synchronize_session=False)
+        Order.query.delete(synchronize_session=False)
+        CookToOrderRequest.query.delete(synchronize_session=False)
+        WalletTransaction.query.delete(synchronize_session=False)
+        Notification.query.delete(synchronize_session=False)
+        PasswordResetCode.query.delete(synchronize_session=False)
+        PaymentSetting.query.filter(PaymentSetting.provider.notin_(['gcash', 'maya'])).delete(synchronize_session=False)
+        User.query.filter_by(email='student@canteen.com', name='Demo Student').delete(synchronize_session=False)
+        for stu in User.query.filter(User.role != 'admin').all():
+            stu.wallet_balance = 0.0
+        for item in MenuItem.query.all():
             item.stock = 20
             item.available = True
         db.session.commit()
         flash(
-            f'{canteen_label(cid)} records cleared: its orders, cook-to-order requests and top-up records were removed '
-            'and its menu stock restored to 20. The other canteen and student wallet balances were not changed.',
+            'Transaction records cleared: orders, wallet transactions, and notifications removed; menu stock restored to 20.',
             'success',
         )
-    elif action == 'reset_wallets':
-        for stu in User.query.filter(User.role != 'admin').all():
-            stu.wallet_balance = 0.0
-        Notification.query.delete(synchronize_session=False)
-        db.session.commit()
-        flash('All student wallet balances were reset to P0.00 and notifications were cleared (applies to both canteens).', 'success')
     else:
         flash('Unknown maintenance action.', 'warning')
     return redirect(url_for('admin_dashboard'))
