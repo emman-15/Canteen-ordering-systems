@@ -4,7 +4,7 @@
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
   <div>
-    <h2 class="fw-bold mb-1">Cook-to-Order Requests</h2>
+    <h2 class="fw-bold mb-1">Cook-to-Order Requests {% if active_canteen %}<span class="badge fs-6 align-middle" style="background:var(--cmdi-orange);">{{ active_canteen.name }}</span>{% endif %}</h2>
     <p class="text-muted mb-0">Review custom meal requests from customers, send a price quote, and update kitchen cooking status.</p>
   </div>
   <div class="d-flex gap-2">
@@ -92,7 +92,7 @@
                 <span class="badge badge-status badge-{{ 'pending' if pr.status == 'requested' else ('preparing' if pr.status in ('quoted', 'cooking') else ('cancelled' if pr.status in ('declined', 'cancelled') else pr.status)) }}">
                   {{ pr.status }}
                 </span>
-                {% if pr.proof_of_delivery and is_image_src(pr.proof_of_delivery) %}
+                {% if pr.proof_of_delivery and is_image_src(pr.proof_of_delivery) and pr.order_type == 'delivery' and pr.status == 'completed' %}
                   <div class="mt-2">
                     <a href="{{ pr.proof_of_delivery }}" target="_blank">
                       <img src="{{ pr.proof_of_delivery }}" alt="Delivery Proof #{{ pr.id }}" class="rounded border" style="width:44px;height:44px;object-fit:cover;">
@@ -118,7 +118,7 @@
                         <button type="submit" name="status" value="ready" class="btn btn-sm btn-success fw-semibold">Mark Ready</button>
                       {% elif pr.status == 'cooking' %}
                         <button type="submit" name="status" value="ready" class="btn btn-sm btn-success fw-semibold">Mark Ready</button>
-                      {% elif pr.status == 'ready' %}
+                      {% elif pr.status == 'ready' and pr.order_type != 'delivery' %}
                         <button type="submit" name="status" value="completed" class="btn btn-sm btn-success fw-semibold">Complete</button>
                       {% endif %}
                     </form>
@@ -128,7 +128,7 @@
                       </form>
                     {% endif %}
                   </div>
-                  {% if not pr.proof_of_delivery %}
+                  {% if not pr.proof_of_delivery and pr.order_type == 'delivery' and pr.status == 'ready' %}
                     <form method="POST" action="{{ url_for('admin_cook_to_order_proof', req_id=pr.id) }}" enctype="multipart/form-data" class="mt-2 p-2 rounded border bg-light text-start proof-upload-form" style="max-width:250px;margin-left:auto;">
                       <input type="hidden" name="image_data" class="proof-data-input">
                       <label class="form-label mb-1 fw-semibold" style="font-size:0.72rem;">Proof of Delivery Photo</label>
