@@ -4,7 +4,7 @@
 {% block content %}
 <div class="row align-items-center mb-4">
   <div class="col-md-7">
-    <h2 class="fw-bold mb-1">Manage Online Orders</h2>
+    <h2 class="fw-bold mb-1">Manage Online Orders {% if active_canteen %}<span class="badge fs-6 align-middle" style="background:var(--cmdi-orange);">{{ active_canteen.name }}</span>{% endif %}</h2>
     <p class="text-muted mb-0">
       {% if active_tab == 'history' %}
         Completed and cancelled orders archived in Order History.
@@ -133,7 +133,7 @@
               </td>
               <td>
                 <span class="badge badge-status badge-{{ order.status }}">{{ order.status }}</span>
-                {% if order.proof_of_delivery and is_image_src(order.proof_of_delivery) %}
+                {% if order.proof_of_delivery and is_image_src(order.proof_of_delivery) and order.order_type == 'delivery' and order.status == 'completed' %}
                   <div class="mt-2">
                     <a href="{{ order.proof_of_delivery }}" target="_blank" class="d-inline-block">
                       <img src="{{ order.proof_of_delivery }}" alt="Proof #{{ order.id }}"
@@ -155,7 +155,7 @@
                         <button type="submit" name="status" value="ready" class="btn btn-sm btn-success fw-semibold">Ready</button>
                       {% elif order.status == 'preparing' %}
                         <button type="submit" name="status" value="ready" class="btn btn-sm btn-success fw-semibold">Mark Ready</button>
-                      {% elif order.status == 'ready' %}
+                      {% elif order.status == 'ready' and order.order_type != 'delivery' %}
                         <button type="submit" name="status" value="completed" class="btn btn-sm btn-success fw-semibold">Complete</button>
                       {% endif %}
                     </form>
@@ -165,7 +165,7 @@
                       </form>
                     {% endif %}
                   </div>
-                  {% if not order.proof_of_delivery %}
+                  {% if not order.proof_of_delivery and order.order_type == 'delivery' and order.status == 'ready' %}
                     <form method="POST" action="{{ url_for('admin_order_proof', order_id=order.id) }}" enctype="multipart/form-data" class="mt-2 p-2 rounded border bg-light text-start proof-upload-form" style="max-width:250px;margin-left:auto;">
                       <input type="hidden" name="image_data" class="proof-data-input">
                       <label class="form-label mb-1 fw-semibold" style="font-size:0.72rem;">Proof of Delivery Photo</label>
@@ -183,7 +183,7 @@
                     </select>
                     <button type="submit" class="btn btn-sm btn-outline-secondary">Set</button>
                   </form>
-                  {% if order.status == 'completed' and not order.proof_of_delivery %}
+                  {% if order.status == 'completed' and order.order_type == 'delivery' and not order.proof_of_delivery %}
                     <form method="POST" action="{{ url_for('admin_order_proof', order_id=order.id) }}" enctype="multipart/form-data" class="mt-2 p-2 rounded border bg-light text-start proof-upload-form" style="max-width:250px;margin-left:auto;">
                       <input type="hidden" name="image_data" class="proof-data-input">
                       <label class="form-label mb-1 fw-semibold" style="font-size:0.72rem;">Attach Proof of Delivery</label>
