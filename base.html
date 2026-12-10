@@ -8,11 +8,14 @@
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link href="{{ url_for('static', filename='style.css') }}" rel="stylesheet">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#003087">
+  <script src="/offline.js" defer></script>
 </head>
 <body>
 
   <!-- Top Navbar -->
-  <nav class="navbar navbar-expand-lg navbar-dark sticky-top">
+  <nav class="navbar navbar-expand-xl navbar-dark sticky-top">
     <div class="container">
       <a class="navbar-brand d-flex align-items-center gap-2" href="{{ url_for('index') }}">
         <img src="{{ url_for('serve_logo') }}" alt="CMDI Logo"
@@ -29,7 +32,7 @@
       </button>
 
       <div class="collapse navbar-collapse" id="mainNavbar">
-        <ul class="navbar-nav me-auto mb-2 mb-lg-0">
+        <ul class="navbar-nav me-auto mb-2 mb-xl-0">
           {% if current_user %}
             {% if current_user.role == 'admin' %}
               <li class="nav-item"><a class="nav-link" href="{{ url_for('admin_dashboard') }}">Dashboard</a></li>
@@ -76,22 +79,22 @@
           {% endif %}
         </ul>
 
-        <ul class="navbar-nav align-items-lg-center gap-lg-2">
+        <ul class="navbar-nav align-items-xl-center gap-xl-2">
           {% if canteens and canteens|length > 1 and active_canteen %}
             {% if current_user and current_user.role == 'admin' %}
               <li class="nav-item">
-                <span class="badge rounded-pill px-3 py-2" style="background:var(--cmdi-orange);">{{ active_canteen.name }} Admin</span>
+                <span class="badge rounded-pill px-3 py-2 d-inline-block text-truncate align-middle" style="max-width:120px;background:{{ 'var(--cmdi-orange)' if active_canteen.is_online else '#6c757d' }};" title="{{ active_canteen.name }}{% if not active_canteen.is_online %} (Offline){% endif %}">{{ active_canteen.name }}{% if not active_canteen.is_online %} (Off){% endif %}</span>
               </li>
             {% else %}
               <li class="nav-item dropdown">
-                <a class="nav-link dropdown-toggle fw-semibold" href="#" role="button" data-bs-toggle="dropdown">
-                  Canteen: {{ active_canteen.name }}
+                <a class="nav-link dropdown-toggle fw-semibold d-inline-block text-truncate align-middle" style="max-width:190px;" href="#" role="button" data-bs-toggle="dropdown">
+                  {{ active_canteen.name }}{% if not active_canteen.is_online %} (Offline){% endif %}
                 </a>
                 <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0" style="border-radius:12px;">
                   {% for c in canteens %}
                     <li>
                       <form method="POST" action="{{ url_for('switch_canteen', canteen_id=c.id) }}" class="m-0">
-                        <button type="submit" class="dropdown-item py-2 {% if c.id == active_canteen.id %}fw-bold active{% endif %}">{{ c.name }}</button>
+                        <button type="submit" class="dropdown-item py-2 {% if c.id == active_canteen.id %}fw-bold active{% endif %}">{{ c.name }}{% if not c.is_online %} (Offline){% endif %}</button>
                       </form>
                     </li>
                   {% endfor %}
@@ -149,7 +152,7 @@
                     {{ current_user.name[0].upper() }}
                   </div>
                 {% endif %}
-                <span class="d-none d-lg-block">{{ current_user.name.split()[0] }}</span>
+                <span class="d-none d-xl-block">{{ current_user.name.split()[0] }}</span>
               </a>
               <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0" style="border-radius:12px; min-width:220px;">
                 <li class="px-3 py-2 border-bottom">
