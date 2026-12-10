@@ -125,6 +125,426 @@ def serve_dish_photo(slug):
 
 
 # ---------------------------------------------------------------------------
+# OFFLINE / WEAK-SIGNAL SUPPORT (service worker, helper script, manifest)
+# ---------------------------------------------------------------------------
+
+SW_JS = r'''/* CMDI Canteen Portal - service worker (offline / weak-signal support) */
+const VERSION = 'v1';
+const PAGES = 'cmdi-pages-' + VERSION;
+const ASSETS = 'cmdi-assets-' + VERSION;
+const PAGE_PATHS = ['/menu', '/orders', '/wallet', '/cook-to-order'];
+const NETWORK_TIMEOUT = 5000;   // weak signal: after 5s show the saved copy instead of waiting forever
+const MAX_PAGES = 30;
+const PRECACHE = [
+  '/offline', '/offline.js', '/static/style.css', '/static/cmdi_logo.png'
+];
+const PRECACHE_CROSS_ORIGIN = [
+  'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css',
+  'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js',
+  'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap'
+];
+
+self.addEventListener('install', function (event) {
+  event.waitUntil((async function () {
+    const cache = await caches.open(ASSETS);
+    await Promise.allSettled(PRECACHE.map(function (u) { return cache.add(u); }));
+    await Promise.allSettled(PRECACHE_CROSS_ORIGIN.map(async function (u) {
+      const res = await fetch(new Request(u, { mode: 'no-cors' }));
+      await cache.put(u, res);
+    }));
+    self.skipWaiting();
+  })());
+});
+
+self.addEventListener('activate', function (event) {
+  event.waitUntil((async function () {
+    const keep = [PAGES, ASSETS];
+    const names = await caches.keys();
+    await Promise.all(names.filter(function (n) { return keep.indexOf(n) === -1; }).map(function (n) { return caches.delete(n); }));
+    await self.clients.claim();
+  })());
+});
+
+function offlinePage() {
+  return caches.match('/offline').then(function (r) {
+    return r || new Response('You are offline.', { status: 503, headers: { 'Content-Type': 'text/plain' } });
+  });
+}
+
+function postFailedResponse() {
+  const html = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<title>Connection problem</title><body style="font-family:system-ui,sans-serif;background:#F5F7FA;margin:0;padding:24px">' +
+    '<div style="max-width:460px;margin:8vh auto;background:#fff;border-radius:16px;padding:28px;box-shadow:0 4px 16px rgba(0,0,0,.08);text-align:center;border-top:6px solid #E87722">' +
+    '<h2 style="color:#003087;margin-top:0">Connection problem</h2>' +
+    '<p>Your signal dropped while sending. <strong>Your action may or may not have gone through.</strong></p>' +
+    '<p>Please check <a href="/orders">My Orders</a> or <a href="/wallet">Wallet</a> before trying again, so you do not order or pay twice.</p>' +
+    '<p><a href="javascript:history.back()" style="display:inline-block;background:#003087;color:#fff;text-decoration:none;padding:10px 22px;border-radius:10px;font-weight:600">Go Back</a></p>' +
+    '</div></body>';
+  return new Response(html, { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+}
+
+async function cachePage(key, res) {
+  const body = await res.blob();
+  const headers = new Headers(res.headers);
+  headers.set('x-sw-cached-at', String(Date.now()));
+  const cache = await caches.open(PAGES);
+  await cache.put(key, new Response(body, { status: 200, statusText: 'OK', headers: headers }));
+  const keys = await cache.keys();
+  if (keys.length > MAX_PAGES) {
+    await Promise.all(keys.slice(0, keys.length - MAX_PAGES).map(function (k) { return cache.delete(k); }));
+  }
+}
+
+async function markCached(res) {
+  const at = Number(res.headers.get('x-sw-cached-at')) || Date.now();
+  const text = await res.text();
+  const tag = '<script>window.__SW_CACHED_AT=' + at + ';</script>';
+  const html = text.indexOf('</head>') !== -1 ? text.replace('</head>', tag + '</head>') : tag + text;
+  const headers = new Headers(res.headers);
+  headers.set('content-type', 'text/html; charset=utf-8');
+  headers.delete('content-length');
+  return new Response(html, { status: 200, headers: headers });
+}
+
+function networkFirstPage(event) {
+  const req = event.request;
+  const key = req.url;
+  const net = fetch(req).then(function (res) {
+    if (res && res.ok && res.status === 200 && !res.redirected) {
+      event.waitUntil(cachePage(key, res.clone()));
+    }
+    return res;
+  });
+  net.catch(function () {});
+  const timer = new Promise(function (resolve) { setTimeout(function () { resolve('timeout'); }, NETWORK_TIMEOUT); });
+  return Promise.race([net.catch(function () { return null; }), timer]).then(async function (first) {
+    if (first && first !== 'timeout') return first;
+    const cache = await caches.open(PAGES);
+    const cached = await cache.match(key);
+    if (cached) return markCached(cached);
+    if (first === 'timeout') {
+      try { return await net; } catch (e) { /* fall through */ }
+    }
+    return offlinePage();
+  });
+}
+
+function staleWhileRevalidate(event) {
+  const req = event.request;
+  return caches.open(ASSETS).then(async function (cache) {
+    const cached = await cache.match(req);
+    const net = fetch(req).then(function (res) {
+      if (res && (res.ok || res.type === 'opaque')) cache.put(req, res.clone());
+      return res;
+    }).catch(function () { return null; });
+    if (cached) { event.waitUntil(net); return cached; }
+    const res = await net;
+    return res || Response.error();
+  });
+}
+
+self.addEventListener('fetch', function (event) {
+  const req = event.request;
+  const url = new URL(req.url);
+  const sameOrigin = url.origin === self.location.origin;
+  const isNav = req.mode === 'navigate';
+
+  // A form POST whose connection drops: show a clear message instead of a browser error page
+  if (req.method === 'POST' && isNav && sameOrigin) {
+    event.respondWith(fetch(req).catch(postFailedResponse));
+    return;
+  }
+  if (req.method !== 'GET') return;
+
+  if (sameOrigin) {
+    const path = url.pathname;
+    if (path === '/logout') { event.waitUntil(caches.delete(PAGES)); return; }   // never keep a signed-out user's pages
+    if (path === '/ping' || path === '/sw.js' || path.indexOf('/api/') === 0 ||
+        path.indexOf('/xendit') === 0 || path.indexOf('/admin') === 0) {
+      if (isNav) event.respondWith(fetch(req).catch(offlinePage));
+      return;
+    }
+    const wantsHtml = isNav || (req.headers.get('accept') || '').indexOf('text/html') !== -1;
+    if (wantsHtml) {
+      if (PAGE_PATHS.indexOf(path) !== -1) { event.respondWith(networkFirstPage(event)); }
+      else if (isNav) { event.respondWith(fetch(req).catch(offlinePage)); }
+      return;
+    }
+  }
+  if (['style', 'script', 'image', 'font'].indexOf(req.destination) !== -1) {
+    event.respondWith(staleWhileRevalidate(event));
+  }
+});
+'''
+
+OFFLINE_JS = r'''/* CMDI Canteen Portal - offline / weak-signal helper */
+(function () {
+  if (window.__cmdiOfflineInit) return;
+  window.__cmdiOfflineInit = true;
+
+  var QKEY = 'cmdi_offline_queue_v1';
+  var status = navigator.onLine ? 'online' : 'offline';
+  var flushing = false;
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {});
+    });
+  }
+
+  /* ---------- tiny UI: status bar + toast ---------- */
+  function el(tag, css, text) {
+    var e = document.createElement(tag);
+    if (css) e.style.cssText = css;
+    if (text) e.textContent = text;
+    return e;
+  }
+  var bar = el('div', 'position:fixed;left:0;right:0;bottom:0;z-index:2000;display:none;padding:8px 14px calc(8px + env(safe-area-inset-bottom,0px));font:600 0.85rem system-ui,sans-serif;color:#fff;text-align:center;box-shadow:0 -2px 10px rgba(0,0,0,.2)');
+  var toastBox = el('div', 'position:fixed;left:50%;transform:translateX(-50%);bottom:64px;z-index:2001;display:none;max-width:92vw;padding:10px 16px;border-radius:12px;background:#003087;color:#fff;font:600 0.88rem system-ui,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.3);text-align:center');
+  function mount() { document.body.appendChild(bar); document.body.appendChild(toastBox); render(); }
+  if (document.body) mount(); else document.addEventListener('DOMContentLoaded', mount);
+
+  var toastTimer = null;
+  function toast(msg, linkHref, linkLabel) {
+    toastBox.textContent = msg;
+    if (linkHref) {
+      var a = el('a', 'color:#FFD9B3;margin-left:10px;text-decoration:underline', linkLabel || 'Open');
+      a.href = linkHref;
+      toastBox.appendChild(a);
+    }
+    toastBox.style.display = 'block';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastBox.style.display = 'none'; }, 6000);
+  }
+
+  function loadQ() { try { return JSON.parse(localStorage.getItem(QKEY) || '[]'); } catch (e) { return []; } }
+  function saveQ(q) { try { localStorage.setItem(QKEY, JSON.stringify(q)); } catch (e) {} }
+
+  function render() {
+    if (!bar.parentNode) return;
+    var q = loadQ().length;
+    var parts = [];
+    var bg = '';
+    if (status === 'offline') {
+      bg = '#B42318';
+      parts.push('No signal. Browsing saved pages. Orders and payments need a connection.');
+    } else if (status === 'weak') {
+      bg = '#B54708';
+      parts.push('Weak signal. Pages may load slowly. Please tap buttons only once.');
+    }
+    if (q) { bg = bg || '#003087'; parts.push(q + ' item(s) waiting to be added to your cart.'); }
+    if (window.__SW_CACHED_AT) {
+      bg = bg || '#475467';
+      var t = new Date(window.__SW_CACHED_AT);
+      parts.push('Showing a saved copy from ' + t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '.');
+    }
+    if (!parts.length) { bar.style.display = 'none'; document.body.style.paddingBottom = ''; return; }
+    bar.style.background = bg;
+    bar.textContent = parts.join(' ');
+    if (window.__SW_CACHED_AT && status !== 'offline') {
+      var r = el('a', 'color:#fff;margin-left:10px;text-decoration:underline;cursor:pointer', 'Refresh');
+      r.addEventListener('click', function () { location.reload(); });
+      bar.appendChild(r);
+    }
+    bar.style.display = 'block';
+    document.body.style.paddingBottom = bar.offsetHeight + 'px';   // keep page content clear of the bar
+  }
+
+  /* ---------- connection check (navigator.onLine lies on weak signal) ---------- */
+  function ping() {
+    var t0 = performance.now();
+    var ctl = ('AbortController' in window) ? new AbortController() : null;
+    var to = setTimeout(function () { if (ctl) ctl.abort(); }, 4000);
+    return fetch('/ping?_=' + Date.now(), { cache: 'no-store', credentials: 'same-origin', signal: ctl ? ctl.signal : undefined })
+      .then(function (r) {
+        clearTimeout(to);
+        if (!(r.ok || r.status === 204)) return 'offline';
+        return (performance.now() - t0) > 2500 ? 'weak' : 'online';
+      })
+      .catch(function () { clearTimeout(to); return 'offline'; });
+  }
+  function check() {
+    return ping().then(function (s) {
+      var was = status;
+      status = s;
+      render();
+      if (s !== 'offline' && was === 'offline') { flushQueue(); }
+      if (s !== 'offline' && loadQ().length) flushQueue();
+    });
+  }
+  window.addEventListener('online', check);
+  window.addEventListener('offline', function () { status = 'offline'; render(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) check(); });
+  setInterval(function () { if (!document.hidden) check(); }, 15000);
+  check();
+
+  /* ---------- queue "Add to Cart" taps made without signal ---------- */
+  function flushQueue() {
+    if (flushing) return;
+    var q = loadQ();
+    if (!q.length) return;
+    flushing = true;
+    var done = 0, signedOut = false;
+    (function next() {
+      var item = loadQ()[0];
+      if (!item) return finish();
+      fetch(item.path, {
+        method: 'POST', credentials: 'same-origin', redirect: 'follow',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: item.body
+      }).then(function (r) {
+        if (r.redirected && /\/login/.test(r.url)) { signedOut = true; saveQ([]); return finish(); }
+        var rest = loadQ(); rest.shift(); saveQ(rest); done++; next();
+      }).catch(function () { finish(); });
+    })();
+    function finish() {
+      flushing = false;
+      render();
+      if (signedOut) toast('Please sign in again. Your saved items could not be added.', '/login', 'Sign In');
+      else if (done) toast(done + ' saved item(s) added to your cart.', '/cart', 'View Cart');
+    }
+  }
+
+  /* ---------- forms: block double taps, handle no-signal submits ---------- */
+  document.addEventListener('submit', function (e) {
+    var f = e.target;
+    if (!(f instanceof HTMLFormElement) || e.defaultPrevented) return;
+    if ((f.getAttribute('method') || 'get').toLowerCase() !== 'post') return;
+    var action = (e.submitter && e.submitter.getAttribute('formaction')) || f.getAttribute('action') || location.href;
+    var url;
+    try { url = new URL(action, location.href); } catch (err) { return; }
+    if (url.origin !== location.origin) return;
+
+    if (status === 'offline') {
+      e.preventDefault();
+      var m = url.pathname.match(/^\/cart\/add\/(\d+)$/);
+      if (m) {
+        var card = f.closest('.card');
+        var titleEl = card && card.querySelector('.card-title');
+        var q = loadQ();
+        q.push({ path: url.pathname, body: new URLSearchParams(new FormData(f)).toString(), name: titleEl ? titleEl.textContent.trim() : '', ts: Date.now() });
+        saveQ(q);
+        render();
+        toast('No signal. Saved' + (titleEl ? ' "' + titleEl.textContent.trim() + '"' : '') + '. It will be added to your cart when your signal returns.');
+      } else {
+        toast('No signal. This needs a connection, so it was not sent. Please try again when your signal returns.');
+      }
+      return;
+    }
+
+    if (f.dataset.submitting === '1') { e.preventDefault(); return; }
+    f.dataset.submitting = '1';
+    var btns = f.querySelectorAll('button[type=submit], button:not([type]), input[type=submit]');
+    setTimeout(function () { btns.forEach(function (b) { b.disabled = true; }); }, 0);
+    setTimeout(function () { f.dataset.submitting = '0'; btns.forEach(function (b) { b.disabled = false; }); }, 15000);
+  });
+  window.addEventListener('pageshow', function (ev) {
+    if (!ev.persisted) return;
+    document.querySelectorAll('form[data-submitting="1"]').forEach(function (f) {
+      f.dataset.submitting = '0';
+      f.querySelectorAll('button, input[type=submit]').forEach(function (b) { b.disabled = false; });
+    });
+  });
+
+  /* ---------- warm the cache so these pages open without signal ---------- */
+  window.addEventListener('load', function () {
+    if (status === 'offline' || window.__SW_CACHED_AT) return;
+    if (!(navigator.serviceWorker && navigator.serviceWorker.controller)) return;   // not controlled yet: try on the next page
+    if (!document.querySelector('a[href*="/logout"]') || document.querySelector('a[href*="/admin"]')) return;
+    var last = 0;
+    try { last = Number(sessionStorage.getItem('cmdi_warm') || 0); } catch (e) {}
+    if (Date.now() - last < 600000) return;
+    setTimeout(function () {
+      var jobs = ['/menu', '/orders', '/wallet', '/cook-to-order'].filter(function (p) { return p !== location.pathname; })
+        .map(function (p) {
+          return fetch(p, { credentials: 'same-origin', headers: { 'Accept': 'text/html' } }).then(function (r) { return r.ok; });
+        });
+      // only remember that we warmed the cache once every page really arrived
+      Promise.all(jobs).then(function (oks) {
+        if (oks.every(Boolean)) { try { sessionStorage.setItem('cmdi_warm', String(Date.now())); } catch (e) {} }
+      }).catch(function () {});
+    }, 1500);
+  });
+})();
+'''
+
+OFFLINE_HTML = r'''<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>No Signal - CMDI Canteen Portal</title>
+<style>
+body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#F5F7FA;margin:0;padding:24px;color:#2D3748}
+.card{max-width:460px;margin:10vh auto;background:#fff;border-radius:16px;padding:32px 28px;box-shadow:0 4px 16px rgba(0,0,0,.08);text-align:center;border-top:6px solid #E87722}
+img{width:76px;height:76px;object-fit:contain;border-radius:50%;border:1px solid #e2e8f0;padding:4px;background:#fff}
+h1{color:#003087;font-size:1.5rem;margin:14px 0 6px}
+p{color:#64748b;line-height:1.5}
+a,button{display:inline-block;margin:6px 4px 0;padding:10px 22px;border-radius:10px;font-weight:600;font-size:1rem;text-decoration:none;cursor:pointer;border:0}
+.primary{background:#E87722;color:#fff}.secondary{background:#E3F2FD;color:#003087}
+</style></head><body>
+<div class="card">
+  <img src="/static/cmdi_logo.png" alt="CMDI">
+  <h1>No signal right now</h1>
+  <p>This page is not saved on your phone yet. Move to a spot with better signal and try again.<br>
+  Pages you opened earlier (like the menu) may still open offline.</p>
+  <button class="primary" onclick="location.reload()">Try Again</button>
+  <a class="secondary" href="/menu">Open Saved Menu</a>
+</div>
+<script>window.addEventListener('online',function(){location.reload()});</script>
+</body></html>
+'''
+
+WEB_MANIFEST = {
+    "name": "CMDI Canteen Portal",
+    "short_name": "CMDI Canteen",
+    "description": "Order ahead from the CMDI canteens. Works with weak signal.",
+    "start_url": "/menu",
+    "scope": "/",
+    "display": "standalone",
+    "background_color": "#F5F7FA",
+    "theme_color": "#003087",
+    "icons": [
+        {
+            "src": "/static/cmdi_logo.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "/static/cmdi_logo.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any"
+        }
+    ]
+}
+
+
+@app.route('/sw.js')
+def service_worker():
+    return Response(SW_JS, mimetype='application/javascript',
+                    headers={'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/'})
+
+
+@app.route('/offline.js')
+def offline_js():
+    return Response(OFFLINE_JS, mimetype='application/javascript', headers={'Cache-Control': 'no-cache'})
+
+
+@app.route('/manifest.webmanifest')
+def web_manifest():
+    return Response(json.dumps(WEB_MANIFEST), mimetype='application/manifest+json',
+                    headers={'Cache-Control': 'public, max-age=3600'})
+
+
+@app.route('/offline')
+def offline_page():
+    return Response(OFFLINE_HTML, mimetype='text/html', headers={'Cache-Control': 'no-cache'})
+
+
+@app.route('/ping')
+def ping():
+    return Response(status=204, headers={'Cache-Control': 'no-store'})
+
+
+# ---------------------------------------------------------------------------
 # MODELS
 # ---------------------------------------------------------------------------
 
@@ -132,6 +552,7 @@ class Canteen(db.Model):
     __tablename__ = 'canteen'
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(80), nullable=False)
+    is_online = db.Column(db.Boolean, nullable=False, default=True)
 
 
 class User(db.Model):
@@ -285,6 +706,9 @@ def init_db():
         if _tbl in tables and 'canteen_id' not in [c['name'] for c in inspector.get_columns(_tbl)]:
             db.session.execute(db.text(f'ALTER TABLE {_qtbl} ADD COLUMN canteen_id INTEGER'))
             db.session.commit()
+    if 'canteen' in tables and 'is_online' not in [c['name'] for c in inspector.get_columns('canteen')]:
+        db.session.execute(db.text('ALTER TABLE canteen ADD COLUMN is_online BOOLEAN NOT NULL DEFAULT TRUE'))
+        db.session.commit()
     if 'user' in tables:
         user_cols = [c['name'] for c in inspector.get_columns('user')]
         if 'school_id' not in user_cols:
@@ -563,9 +987,15 @@ def current_canteen_id():
     return cid
 
 
+def canteen_is_online(cid=None):
+    cn = Canteen.query.get(cid or current_canteen_id())
+    return bool(cn and cn.is_online)
+
+
 @app.before_request
 def _ensure_canteen_selected():
-    if request.endpoint in (None, 'static', 'serve_css', 'serve_logo', 'serve_dish_photo'):
+    if request.endpoint in (None, 'static', 'serve_css', 'serve_logo', 'serve_dish_photo',
+                            'service_worker', 'offline_js', 'web_manifest', 'offline_page', 'ping'):
         return
     try:
         current_canteen_id()
@@ -1315,6 +1745,8 @@ def switch_canteen(canteen_id):
 
 def _add_item_to_cart(item_id, qty, reset_cart=False):
     item = MenuItem.query.get(item_id)
+    if not canteen_is_online():
+        return False, None, 'This canteen is currently OFFLINE and not accepting orders. You can still browse the menu.'
     if not item or not item.available or item.stock <= 0 or item.canteen_id != current_canteen_id():
         return False, None, 'That item is currently out of stock or unavailable in this canteen.'
     cart = {} if reset_cart else get_cart()
@@ -1469,6 +1901,9 @@ def checkout():
     if not cart_data:
         flash('Please select an item from the menu first.', 'warning')
         return redirect(url_for('menu'))
+    if not canteen_is_online():
+        flash('This canteen is currently OFFLINE and not accepting orders. Please try again later.', 'warning')
+        return redirect(url_for('checkout'))
     order_type = request.form.get('order_type', 'pickup')
     if order_type not in ('pickup', 'delivery'):
         order_type = 'pickup'
@@ -1797,6 +2232,9 @@ def cook_to_order():
     user = current_user()
     cook_cid = current_canteen_id()
     if request.method == 'POST':
+        if not canteen_is_online():
+            flash('This canteen is currently OFFLINE and not accepting requests. Please try again later.', 'warning')
+            return redirect(url_for('cook_to_order'))
         dish_name = request.form.get('dish_name', '').strip()[:150]
         cooking_style = request.form.get('cooking_style', '').strip()
         try:
@@ -2975,6 +3413,41 @@ def admin_cook_to_order_proof(req_id):
 def admin_qr():
     default_url = request.url_root.rstrip('/')
     return render_template('qr_poster.html', default_url=default_url)
+
+
+@app.route('/admin/canteen/rename', methods=['POST'])
+@login_required
+@admin_required
+def admin_canteen_rename():
+    cn = Canteen.query.get(current_canteen_id())
+    name = ' '.join(request.form.get('name', '').split())[:40]
+    if not cn:
+        flash('Canteen not found.', 'danger')
+    elif len(name) < 2:
+        flash('Canteen name must be at least 2 characters.', 'danger')
+    elif Canteen.query.filter(db.func.lower(Canteen.name) == name.lower(), Canteen.id != cn.id).first():
+        flash('Another canteen already uses that name.', 'danger')
+    else:
+        old = cn.name
+        cn.name = name
+        db.session.commit()
+        flash(f'Canteen renamed from "{old}" to "{name}".', 'success')
+    return redirect(url_for('admin_dashboard'))
+
+
+@app.route('/admin/canteen/online', methods=['POST'])
+@login_required
+@admin_required
+def admin_canteen_online():
+    cn = Canteen.query.get(current_canteen_id())
+    if cn:
+        cn.is_online = request.form.get('online') == '1'
+        db.session.commit()
+        if cn.is_online:
+            flash(f'{cn.name} is now ONLINE and accepting orders.', 'success')
+        else:
+            flash(f'{cn.name} is now OFFLINE. Customers can browse but cannot place orders.', 'warning')
+    return redirect(url_for('admin_dashboard'))
 
 
 @app.route('/admin/maintenance', methods=['POST'])
